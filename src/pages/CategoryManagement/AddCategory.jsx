@@ -6,6 +6,15 @@ import { addCategory, getCategory } from "../../Reducer/CategorySlice";
 import { toast } from "react-toastify";
 import { CgAdd } from "react-icons/cg";
 
+export const KEY_NAME_OPTIONS = [
+  { value: "transport type", label: "transport type" },
+  { value: "car type", label: "car type" },
+  { value: "bus type", label: "bus type" },
+  { value: "bus model", label: "bus model" },
+  { value: "car model", label: "car model" },
+  { value: "fuel tank", label: "fuel tank" },
+];
+
 const AddCategory = ({
   isOpen,
   onClose,
@@ -37,7 +46,7 @@ const AddCategory = ({
 
     try {
       // 1. Redux / API call (ready for backend endpoint)
-      const res = await dispatch(addCategory(newCategoryPayload));
+      await dispatch(addCategory(newCategoryPayload));
 
       // 2. Optimistic / local state update callback
       if (onCategoryAdded) {
@@ -114,21 +123,26 @@ const AddCategory = ({
               <div className="mb-2 block">
                 <Label
                   htmlFor="short_name"
-                  value="Short Name"
+                  value="Key Name"
                   className="font-medium text-gray-700"
                 />
                 <span className="text-red-500 ml-1">*</span>
               </div>
-              <TextInput
+              <Select
                 id="short_name"
-                type="text"
-                placeholder="e.g. BUS, CAB, SEDAN"
                 {...register("short_name", {
-                  required: "Short Name is required",
+                  required: "Key Name is required",
                 })}
                 color={errors.short_name ? "failure" : undefined}
                 helperText={errors.short_name?.message}
-              />
+              >
+                <option value="">Select Key Name</option>
+                {KEY_NAME_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
             </div>
 
             <div>

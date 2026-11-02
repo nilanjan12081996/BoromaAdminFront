@@ -42,6 +42,7 @@ import ManageSubCategory from '../pages/SubcategoryManagment/ManageSubCategory.j
 import VehicleManagement from '../pages/VehicleManagement/VehicleManagement.jsx';
 import Transport from '../pages/Transport/Transport.jsx';
 import Company from '../pages/Company/Company.jsx';
+import Driver from '../pages/Driver/Driver.jsx';
 
 import Finance from '../pages/Finance/Finance.jsx';
 import Booking from '../pages/Booking/Booking.jsx';
@@ -193,6 +194,36 @@ const allRoutes = [
       {
         index: true,
         element: <Company />,
+      },
+    ],
+  },
+  {
+    path: '/driver',
+    element: <InsideLayout />,
+    children: [
+      {
+        index: true,
+        element: <Driver />,
+      },
+    ],
+  },
+  {
+    path: '/diver',
+    element: <InsideLayout />,
+    children: [
+      {
+        index: true,
+        element: <Driver />,
+      },
+    ],
+  },
+  {
+    path: '/driver-management',
+    element: <InsideLayout />,
+    children: [
+      {
+        index: true,
+        element: <Driver />,
       },
     ],
   },

@@ -23,7 +23,16 @@ export const getAllVehicleInfo = createAsyncThunk(
   "vehicleInfo/getAllVehicleInfo",
   async (_, { rejectWithValue }) => {
     try {
-      const response = await nodeApi.get("/vehicle-info/get");
+      let response;
+      try {
+        response = await nodeApi.get("/vehicle-info/details");
+      } catch (err) {
+        try {
+          response = await nodeApi.get("/vehicle-info/get");
+        } catch (err2) {
+          response = await nodeApi.get("/vehicle-info/getAll");
+        }
+      }
       if (response?.status === 200 || response?.data?.success) {
         return response?.data;
       } else {

@@ -49,7 +49,7 @@ const DEFAULT_MENU_ITEMS: MenuItem[] = [
   { id: 3, name: 'Booking', shortName: 'booking' },
   { id: 4, name: 'Maintainance', shortName: 'maintainance' },
   { id: 5, name: 'Transport', shortName: 'transport', url: '/transport' },
-  { id: 6, name: 'Diver', shortName: 'diver' },
+  { id: 6, name: 'Driver', shortName: 'driver', url: '/driver' },
   { id: 7, name: 'Category', shortName: 'category', url: '/category' },
   { id: 8, name: 'Company', shortName: 'company', url: '/company' },
 ];
@@ -136,6 +136,9 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
       return str;
     }
     str = str.replace(/[\s_]+/g, '-').toLowerCase();
+    if (str === 'diver' || str === 'driver') {
+      return '/driver';
+    }
     return `/${str}`;
   };
 
@@ -284,7 +287,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
                           >
                             <div className={`flex items-center gap-2 text-gray-700 ${sidebarOpen ? 'justify-center w-full' : ''}`}>
                               {getSidebarIcon(item)}
-                              {!sidebarOpen && <span className="text-gray-700 font-medium">{item.name}</span>}
+                              {!sidebarOpen && <span className="text-gray-700 font-medium">{item.name?.toLowerCase() === 'diver' ? 'Driver' : item.name}</span>}
                             </div>
                             {!sidebarOpen && (
                               <svg
@@ -350,7 +353,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
                       ) : (
                         <>
                           {getSidebarIcon(item)}
-                          <span>{item.name}</span>
+                          <span>{item.name?.toLowerCase() === 'diver' ? 'Driver' : item.name}</span>
                         </>
                       )}
                     </NavLink>

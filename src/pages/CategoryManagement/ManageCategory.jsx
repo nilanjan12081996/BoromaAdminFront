@@ -228,7 +228,7 @@ const ManageCategory = () => {
       },
       {
         field: "short_name",
-        headerName: "SHORT NAME",
+        headerName: "KEY NAME",
         sortable: true,
         filter: true,
         minWidth: 140,
@@ -249,18 +249,19 @@ const ManageCategory = () => {
       {
         headerName: "ACTIONS",
         field: "actions",
-        minWidth: 200,
+        minWidth: 240,
+        flex: 1.2,
         sortable: false,
         filter: false,
         cellRenderer: (params) => {
           const item = params?.data?.rawData;
           return (
-            <div className="flex items-center gap-2 h-full py-1">
+            <div className="flex items-center gap-2.5 h-full py-1 pr-6">
               <button
                 type="button"
                 onClick={() => handleOpenEdit(item)}
                 title="Edit Category"
-                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md border border-[#536EFF] text-[#536EFF] bg-white hover:bg-[#536EFF] hover:text-white transition-colors duration-150 cursor-pointer shadow-xs"
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md border border-[#536EFF] text-[#536EFF] bg-white hover:bg-[#536EFF] hover:text-white transition-colors duration-150 cursor-pointer shadow-xs shrink-0"
               >
                 <BiSolidMessageSquareEdit className="text-base" />
                 Edit
@@ -269,7 +270,7 @@ const ManageCategory = () => {
                 type="button"
                 onClick={() => handleOpenDelete(item)}
                 title="Delete Category"
-                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md border border-[#bf0300] text-[#bf0300] bg-white hover:bg-[#bf0300] hover:text-white transition-colors duration-150 cursor-pointer shadow-xs"
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md border border-[#bf0300] text-[#bf0300] bg-white hover:bg-[#bf0300] hover:text-white transition-colors duration-150 cursor-pointer shadow-xs shrink-0"
               >
                 <MdDelete className="text-base" />
                 Delete

@@ -13,9 +13,9 @@ import { HiOutlineOfficeBuilding, HiOutlineSearch } from "react-icons/hi";
 
 const CompanyVehicleModal = ({ isOpen, onClose, company, onVehiclesUpdated }) => {
   const [assignedVehicles, setAssignedVehicles] = useState([]);
-  const [allVehicles, setAllVehicles] = useState([]);
+  const [availableVehicles, setAvailableVehicles] = useState([]);
   const [loadingAssigned, setLoadingAssigned] = useState(false);
-  const [loadingAll, setLoadingAll] = useState(false);
+  const [loadingAvailable, setLoadingAvailable] = useState(false);
 
   const [addingId, setAddingId] = useState(null);
   const [addingMultiple, setAddingMultiple] = useState(false);
@@ -52,60 +52,44 @@ const CompanyVehicleModal = ({ isOpen, onClose, company, onVehiclesUpdated }) =>
     }
   }, [company?.id]);
 
-  // Fetch all vehicles in system
-  const fetchAllVehicles = useCallback(async () => {
-    setLoadingAll(true);
+  // Fetch available (unmapped) vehicles via GET /company-car-map/available-vehicles
+  const fetchAvailableVehicles = useCallback(async () => {
+    setLoadingAvailable(true);
     try {
       let res;
       try {
-        res = await nodeApi.get("/vehicle-info/get");
+        res = await nodeApi.get("/company-car-map/available-vehicles");
       } catch (e) {
-        try {
-          res = await nodeApi.get("/vehicle-info/getAll");
-        } catch (e2) {
-          res = await nodeApi.get("/vehicle-info/details");
-        }
+        res = await nodeApi.get("/company-car-maps/available-vehicles");
       }
       const list =
         res?.data?.data ||
         res?.data?.vehicles ||
         res?.data?.result ||
         (Array.isArray(res?.data) ? res.data : []);
-      setAllVehicles(Array.isArray(list) ? list : []);
+      setAvailableVehicles(Array.isArray(list) ? list : []);
     } catch (err) {
-      console.error("Fetch all vehicles error:", err);
-      setAllVehicles([]);
+      console.error("Fetch available vehicles error:", err);
+      setAvailableVehicles([]);
     } finally {
-      setLoadingAll(false);
+      setLoadingAvailable(false);
     }
   }, []);
 
   useEffect(() => {
     if (isOpen && company?.id) {
       fetchAssigned();
-      fetchAllVehicles();
+      fetchAvailableVehicles();
       setActiveTab("assigned");
       setSelectedVehicleIds([]);
       setSearchAssigned("");
       setSearchAvailable("");
     } else {
       setAssignedVehicles([]);
-      setAllVehicles([]);
+      setAvailableVehicles([]);
       setSelectedVehicleIds([]);
     }
-  }, [isOpen, company?.id, fetchAssigned, fetchAllVehicles]);
-
-  // Extract IDs of vehicles already assigned to this company
-  const assignedVehicleIds = useMemo(() => {
-    return assignedVehicles
-      .map((v) => Number(v.vehicle_id || v.vehicle?.id || v.vehicleId))
-      .filter((id) => !isNaN(id) && id > 0);
-  }, [assignedVehicles]);
-
-  // Filter available vehicles (allVehicles not in assignedVehicles)
-  const availableVehicles = useMemo(() => {
-    return allVehicles.filter((v) => !assignedVehicleIds.includes(Number(v.id)));
-  }, [allVehicles, assignedVehicleIds]);
+  }, [isOpen, company?.id, fetchAssigned, fetchAvailableVehicles]);
 
   // Filtered lists based on search terms
   const filteredAssigned = useMemo(() => {
@@ -116,7 +100,9 @@ const CompanyVehicleModal = ({ isOpen, onClose, company, onVehiclesUpdated }) =>
       const vNo = (v.vehicle_no || m.vehicle_no || "").toLowerCase();
       const cat = (
         v.category?.category_name ||
-        v.category_name ||
+        (Array.isArray(v.categories) && v.categories.length > 0
+          ? v.categories[0].category_name
+          : v.category_name) ||
         ""
       ).toLowerCase();
       return vNo.includes(term) || cat.includes(term);
@@ -158,7 +144,7 @@ const CompanyVehicleModal = ({ isOpen, onClose, company, onVehiclesUpdated }) =>
       if (res?.status === 200 || res?.status === 201 || res?.data?.success) {
         toast.success(`Vehicle "${vehicle.vehicle_no}" added successfully!`);
         setSelectedVehicleIds((prev) => prev.filter((id) => id !== vehicle.id));
-        await fetchAssigned();
+        await Promise.all([fetchAssigned(), fetchAvailableVehicles()]);
         if (onVehiclesUpdated) onVehiclesUpdated(company.id);
       } else {
         toast.error(res?.data?.message || "Failed to add vehicle.");
@@ -194,7 +180,7 @@ const CompanyVehicleModal = ({ isOpen, onClose, company, onVehiclesUpdated }) =>
           `${selectedVehicleIds.length} vehicle(s) added successfully!`
         );
         setSelectedVehicleIds([]);
-        await fetchAssigned();
+        await Promise.all([fetchAssigned(), fetchAvailableVehicles()]);
         if (onVehiclesUpdated) onVehiclesUpdated(company.id);
       } else {
         toast.error(res?.data?.message || "Failed to add vehicles.");
@@ -277,7 +263,7 @@ const CompanyVehicleModal = ({ isOpen, onClose, company, onVehiclesUpdated }) =>
 
       if (res?.status === 200 || res?.data?.success) {
         toast.success(`Vehicle "${vNo}" removed.`);
-        setAssignedVehicles((prev) => prev.filter((m) => m.id !== mapping.id));
+        await Promise.all([fetchAssigned(), fetchAvailableVehicles()]);
         if (onVehiclesUpdated) onVehiclesUpdated(company.id);
       } else {
         toast.error(res?.data?.message || "Failed to remove vehicle.");
@@ -305,7 +291,7 @@ const CompanyVehicleModal = ({ isOpen, onClose, company, onVehiclesUpdated }) =>
     </div>
   );
 
-  const isLoading = loadingAssigned || loadingAll;
+  const isLoading = loadingAssigned || loadingAvailable;
 
   return (
     <Modal show={isOpen} size="xl" onClose={onClose}>
@@ -429,7 +415,7 @@ const CompanyVehicleModal = ({ isOpen, onClose, company, onVehiclesUpdated }) =>
               type="button"
               onClick={() => {
                 fetchAssigned();
-                fetchAllVehicles();
+                fetchAvailableVehicles();
               }}
               title="Refresh vehicle list"
               className="p-1.5 rounded text-gray-500 hover:text-gray-800 hover:bg-gray-200 transition cursor-pointer"
@@ -562,16 +548,12 @@ const CompanyVehicleModal = ({ isOpen, onClose, company, onVehiclesUpdated }) =>
                 <p className="text-sm font-semibold text-gray-700">
                   {searchAvailable
                     ? "No vehicles matching search"
-                    : availableVehicles.length === 0 && allVehicles.length > 0
-                    ? "All fleet vehicles are already assigned"
-                    : "No fleet vehicles available"}
+                    : "No available vehicles for registration"}
                 </p>
                 <p className="text-xs text-gray-400 mt-1 max-w-xs">
                   {searchAvailable
                     ? "Try adjusting your search criteria."
-                    : availableVehicles.length === 0 && allVehicles.length > 0
-                    ? "All registered vehicles have been assigned to this company."
-                    : "Add vehicles in the Transport section first."}
+                    : "All fleet vehicles are currently registered to companies, or add new vehicles in the Transport section."}
                 </p>
               </div>
             ) : (

@@ -5,6 +5,7 @@ import { useDispatch } from "react-redux";
 import { updateCategory, getCategory } from "../../Reducer/CategorySlice";
 import { toast } from "react-toastify";
 import { FiEdit2 } from "react-icons/fi";
+import { KEY_NAME_OPTIONS } from "./AddCategory";
 
 const UpdateCategory = ({
   isOpen,
@@ -29,13 +30,20 @@ const UpdateCategory = ({
     },
   });
 
+  const currentShortName = category?.short_name || category?.shortName || "";
+  const isCustomOption =
+    currentShortName &&
+    !KEY_NAME_OPTIONS.some(
+      (opt) => opt.value.toLowerCase() === currentShortName.toLowerCase()
+    );
+
   useEffect(() => {
     if (category) {
       setValue("category_name", category.category_name || "");
-      setValue("short_name", category.short_name || category.shortName || "");
+      setValue("short_name", currentShortName);
       setValue("status", category.status ? "1" : "0");
     }
-  }, [category, setValue]);
+  }, [category, currentShortName, setValue]);
 
   const onSubmit = async (data) => {
     setSubmitting(true);
@@ -49,7 +57,7 @@ const UpdateCategory = ({
 
     try {
       // 1. Redux / API call (ready for backend endpoint)
-      const res = await dispatch(updateCategory(updatedPayload));
+      await dispatch(updateCategory(updatedPayload));
 
       // 2. Optimistic / local state update callback
       if (onCategoryUpdated) {
@@ -124,21 +132,31 @@ const UpdateCategory = ({
               <div className="mb-2 block">
                 <Label
                   htmlFor="short_name"
-                  value="Short Name"
+                  value="Key Name"
                   className="font-medium text-gray-700"
                 />
                 <span className="text-red-500 ml-1">*</span>
               </div>
-              <TextInput
+              <Select
                 id="short_name"
-                type="text"
-                placeholder="Enter Short Name (e.g. BUS, CAB)"
                 {...register("short_name", {
-                  required: "Short Name is required",
+                  required: "Key Name is required",
                 })}
                 color={errors.short_name ? "failure" : undefined}
                 helperText={errors.short_name?.message}
-              />
+              >
+                <option value="">Select Key Name</option>
+                {KEY_NAME_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+                {isCustomOption && (
+                  <option value={currentShortName}>
+                    {currentShortName}
+                  </option>
+                )}
+              </Select>
             </div>
 
             <div>

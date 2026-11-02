@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Button, TextInput } from "flowbite-react";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -60,6 +61,9 @@ const Company = () => {
   const [openEditModal, setOpenEditModal] = useState(false);
   const [openDeleteModal, setOpenDeleteModal] = useState(false);
   const [openVehicleModal, setOpenVehicleModal] = useState(false);
+
+  // Popover state for remaining vehicles
+  const [popoverData, setPopoverData] = useState(null);
 
   // Selected item for edit or delete
   const [selectedCompany, setSelectedCompany] = useState(null);
@@ -129,6 +133,26 @@ const Company = () => {
   }, [fetchAllMappings]);
 
   /**
+   * Listen for Escape key, resize, or scroll to close popover
+   */
+  useEffect(() => {
+    if (!popoverData) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") setPopoverData(null);
+    };
+    const handleScrollOrResize = () => setPopoverData(null);
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleScrollOrResize);
+    window.addEventListener("scroll", handleScrollOrResize, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleScrollOrResize);
+      window.removeEventListener("scroll", handleScrollOrResize, true);
+    };
+  }, [popoverData]);
+
+  /**
    * 3. Synchronize with Redux / Backend API response
    */
   useEffect(() => {
@@ -146,9 +170,9 @@ const Company = () => {
         company_email: item.company_email || item.email || "—",
         status:
           item.status === 1 ||
-          item.status === true ||
-          item.status === "1" ||
-          item.isActive === true
+            item.status === true ||
+            item.status === "1" ||
+            item.isActive === true
             ? 1
             : 0,
         raw: item,
@@ -173,6 +197,32 @@ const Company = () => {
   const handleOpenVehicles = useCallback((company) => {
     setVehicleCompany(company);
     setOpenVehicleModal(true);
+  }, []);
+
+  // Handler: Show popover with all vehicles assigned to this company
+  const handleShowAllVehiclesPopup = useCallback((e, company, allVehicles) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const popoverWidth = 280;
+    const popoverHeight = Math.min(70 + allVehicles.length * 48 + 45, 320);
+
+    let left = rect.left;
+    if (left + popoverWidth > window.innerWidth - 12) {
+      left = window.innerWidth - popoverWidth - 12;
+    }
+    if (left < 12) left = 12;
+
+    let top = rect.bottom + 6;
+    if (top + popoverHeight > window.innerHeight - 12) {
+      top = rect.top - popoverHeight - 6;
+    }
+
+    setPopoverData({
+      company,
+      vehicles: allVehicles,
+      top,
+      left,
+    });
   }, []);
 
   // Handler: Update vehicles after changes in modal
@@ -242,12 +292,12 @@ const Company = () => {
       prev.map((c) =>
         c.id === updated.id
           ? {
-              ...c,
-              company_name: updated.company_name,
-              company_email: updated.company_email,
-              status: updated.status !== undefined ? updated.status : c.status,
-              raw: { ...c.raw, ...updated },
-            }
+            ...c,
+            company_name: updated.company_name,
+            company_email: updated.company_email,
+            status: updated.status !== undefined ? updated.status : c.status,
+            raw: { ...c.raw, ...updated },
+          }
           : c
       )
     );
@@ -341,25 +391,29 @@ const Company = () => {
             );
           }
 
+          const firstVehicle = vehicles[0];
+
           return (
-            <div className="flex items-center gap-1.5 flex-wrap h-full py-1">
-              {vehicles.slice(0, 2).map((v, idx) => (
-                <span
-                  key={v.mappingId || idx}
-                  className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300 shadow-2xs uppercase tracking-wide hover:bg-slate-200 transition-colors"
-                  title={`${v.vehicle_no}${v.category_name && v.category_name !== "—" ? ` (${v.category_name})` : ""}`}
-                >
-                  {v.vehicle_no}
-                </span>
-              ))}
-              {vehicles.length > 2 && (
+            <div className="flex items-center gap-2 h-full py-1">
+              {/* Show 1st vehicle */}
+              <span
+                className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300 shadow-2xs uppercase tracking-wide hover:bg-slate-200 transition-colors cursor-default"
+                title={`${firstVehicle.vehicle_no}${firstVehicle.category_name && firstVehicle.category_name !== "—" ? ` (${firstVehicle.category_name})` : ""}`}
+              >
+                {firstVehicle.vehicle_no}
+              </span>
+
+              {/* If more than 1 vehicle, show '+X more' button */}
+              {vehicles.length > 1 && (
                 <button
                   type="button"
-                  onClick={() => handleOpenVehicles(item)}
-                  title={vehicles.map((v) => v.vehicle_no).join(", ")}
-                  className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-[#536EFF] border border-indigo-200 hover:bg-indigo-100 transition-colors cursor-pointer"
+                  onClick={(e) =>
+                    handleShowAllVehiclesPopup(e, item, vehicles)
+                  }
+                  title={`Click to view all ${vehicles.length} assigned vehicles`}
+                  className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-50 text-[#536EFF] border border-indigo-200 hover:bg-[#536EFF] hover:text-white transition-colors cursor-pointer shadow-2xs shrink-0"
                 >
-                  +{vehicles.length - 2} more
+                  +{vehicles.length - 1} more
                 </button>
               )}
             </div>
@@ -378,14 +432,14 @@ const Company = () => {
       {
         headerName: "ACTIONS",
         field: "actions",
-        minWidth: 290,
-        flex: 1.4,
+        minWidth: 320,
+        flex: 1.5,
         sortable: false,
         filter: false,
         cellRenderer: (params) => {
           const item = params?.data?.raw || params?.data;
           return (
-            <div className="flex items-center gap-2 h-full py-1">
+            <div className="flex items-center gap-2.5 h-full py-1 pr-6">
               <button
                 type="button"
                 onClick={() => handleOpenVehicles(item)}
@@ -418,7 +472,7 @@ const Company = () => {
         },
       },
     ],
-    [handleOpenEdit, handleOpenDelete, handleOpenVehicles]
+    [handleOpenEdit, handleOpenDelete, handleOpenVehicles, handleShowAllVehiclesPopup]
   );
 
   return (
@@ -474,6 +528,7 @@ const Company = () => {
               pagination={true}
               paginationPageSize={10}
               domLayout="autoHeight"
+              rowHeight={60}
               defaultColDef={{
                 resizable: true,
               }}
@@ -533,6 +588,85 @@ const Company = () => {
           onVehiclesUpdated={handleVehiclesUpdated}
         />
       )}
+
+      {/* 5. Floating Popover for All Assigned Vehicles */}
+      {popoverData &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 pointer-events-auto"
+            onClick={() => setPopoverData(null)}
+          >
+            <div
+              className="absolute bg-white rounded-xl shadow-2xl border border-gray-200 p-3.5 min-w-[270px] max-w-[320px] z-50 text-left animate-in fade-in duration-150"
+              style={{
+                top: popoverData.top,
+                left: popoverData.left,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-gray-100">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-md bg-indigo-50 flex items-center justify-center text-[#536EFF]">
+                    <MdDirectionsCar className="text-sm" />
+                  </div>
+                  <div>
+                    <span className="text-xs font-bold text-gray-800 block leading-tight">
+                      Assigned Vehicles ({popoverData.vehicles.length})
+                    </span>
+                    <span className="text-[10px] text-gray-500 capitalize block truncate max-w-[170px]">
+                      {popoverData.company?.company_name || "—"}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPopoverData(null)}
+                  className="text-gray-400 hover:text-gray-600 rounded-md p-1 cursor-pointer text-xs font-bold leading-none hover:bg-gray-100 transition"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1">
+                {popoverData.vehicles.map((v, idx) => (
+                  <div
+                    key={v.mappingId || idx}
+                    className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200/80 hover:bg-indigo-50/30 hover:border-indigo-200 transition"
+                  >
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-mono font-bold bg-white text-slate-900 border border-slate-300 shadow-2xs uppercase">
+                      {v.vehicle_no}
+                    </span>
+                    <div className="min-w-0 text-right">
+                      <span className="text-[11px] font-medium text-gray-700 capitalize block truncate max-w-[120px]">
+                        {v.category_name && v.category_name !== "—" ? v.category_name : "Vehicle"}
+                      </span>
+                      <span className="text-[10px] text-gray-400 block">
+                        {v.no_of_seat && v.no_of_seat !== "NA" ? `${v.no_of_seat} Seats` : ""}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2.5 mt-2.5 border-t border-gray-100 flex items-center justify-between">
+                <span className="text-[11px] text-gray-400 font-medium">
+                  Total: {popoverData.vehicles.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleOpenVehicles(popoverData.company);
+                    setPopoverData(null);
+                  }}
+                  className="text-xs font-semibold text-[#536EFF] hover:text-[#3e56db] hover:underline cursor-pointer flex items-center gap-1"
+                >
+                  Manage Vehicles →
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
