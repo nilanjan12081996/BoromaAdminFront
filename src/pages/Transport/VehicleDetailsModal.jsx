@@ -157,6 +157,26 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
   });
 
   const vehicleId = vehicle?.id || vehicle?.vehical_id || vehicle?.vehicle_id;
+  const [vehicleDetails, setVehicleDetails] = useState(vehicle);
+
+  // Fetch full vehicle details: GET /vehicle-details/:vehicle_id
+  const fetchVehicleDetails = async (vId) => {
+    if (!vId) return;
+    try {
+      let res;
+      try {
+        res = await nodeApi.get(`/category-vehicle-map/vehicle-details/${vId}`);
+      } catch (err) {
+        res = await nodeApi.get(`/vehicle-info/vehicle-details/${vId}`);
+      }
+      const data = res?.data?.data || res?.data?.result;
+      if (data) {
+        setVehicleDetails((prev) => ({ ...(prev || {}), ...data }));
+      }
+    } catch (e) {
+      console.warn("Fetch vehicle details error:", e);
+    }
+  };
 
   // Fetch all 4 document records from the backend
   const fetchAllDocuments = async (vId) => {
@@ -212,33 +232,82 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
     }
   };
 
-  // Refresh document list when modal opens or vehicle ID changes
+  // Refresh document list and vehicle details when modal opens or vehicle ID changes
   useEffect(() => {
+    setVehicleDetails(vehicle);
     if (isOpen && vehicleId) {
       fetchAllDocuments(vehicleId);
+      fetchVehicleDetails(vehicleId);
     } else if (!isOpen) {
       setDocuments(getDefaultDocuments());
     }
-  }, [isOpen, vehicleId]);
+  }, [isOpen, vehicleId, vehicle]);
 
   if (!vehicle) return null;
 
-  const vehicleNo = vehicle.vehicle_no || "—";
-  const categoryName =
-    vehicle.category_name ||
-    (Array.isArray(vehicle.categories) && vehicle.categories.length > 0
-      ? vehicle.categories.map((c) => c.category_name).join(", ")
-      : vehicle.category?.category_name) ||
-    "—";
+  const activeVehicle = vehicleDetails || vehicle;
+  const vehicleNo = activeVehicle.vehicle_no || "—";
+  const rawCats = Array.isArray(activeVehicle.categories)
+    ? activeVehicle.categories
+    : [];
+
+  const TRANSPORT_KEYS = ["bus", "car"];
+  const VEHICLE_TYPE_KEYS = [
+    "sedan", "suv", "prem-sed", "prem-suv",
+    "10-15 seater", "15-17 seater", "17-26 seater", "26-33 seater", "33-41 seater", "41-55 seater"
+  ];
+  const VEHICLE_MODEL_KEYS = [
+    "swift", "dzire", "wagon-r", "innova",
+    "bharat-benz", "royal-cruiser"
+  ];
+  const FUEL_TYPE_KEYS = ["petrol", "diesel", "cng", "ev"];
+
+  const findCat = (keys) => {
+    return rawCats.find((c) => {
+      const s = (c.short_name || "").toLowerCase().trim();
+      return keys.includes(s);
+    });
+  };
+
+  const transportCat = findCat(TRANSPORT_KEYS);
+  const vehicleTypeCat = findCat(VEHICLE_TYPE_KEYS);
+  const vehicleModelCat = findCat(VEHICLE_MODEL_KEYS);
+  const fuelTypeCat = findCat(FUEL_TYPE_KEYS);
+
+  const isBus =
+    transportCat?.short_name?.toLowerCase() === "bus" ||
+    (activeVehicle.transport_type || "").toLowerCase() === "bus" ||
+    (activeVehicle.category_name || "").toLowerCase().includes("bus") ||
+    rawCats.some((c) => {
+      const s = (c.short_name || "").toLowerCase();
+      return s.includes("seater") || s.includes("benz") || s.includes("cruiser");
+    }) ||
+    Number(activeVehicle.no_of_seat) > 8;
+
+  const transportType =
+    activeVehicle.transport_type ||
+    (transportCat ? transportCat.category_name || "Bus" : isBus ? "Bus" : "Car");
+
+  const vehicleType =
+    activeVehicle.vehicle_type ||
+    (vehicleTypeCat ? vehicleTypeCat.category_name || vehicleTypeCat.short_name : "—");
+
+  const vehicleModel =
+    activeVehicle.vehicle_model ||
+    (vehicleModelCat ? vehicleModelCat.category_name || vehicleModelCat.short_name : "—");
+
+  const fuelType =
+    activeVehicle.fuel_type ||
+    (fuelTypeCat ? fuelTypeCat.category_name || fuelTypeCat.short_name : "—");
 
   const seats =
-    vehicle.no_of_seat !== undefined && vehicle.no_of_seat !== null && vehicle.no_of_seat !== "NA"
-      ? `${vehicle.no_of_seat} Seats`
-      : vehicle.no_of_seats !== undefined && vehicle.no_of_seats !== null && vehicle.no_of_seats !== "NA"
-        ? `${vehicle.no_of_seats} Seats`
-        : "5 Seats";
+    activeVehicle.no_of_seat !== undefined && activeVehicle.no_of_seat !== null && activeVehicle.no_of_seat !== "NA"
+      ? `${activeVehicle.no_of_seat} Seats`
+      : activeVehicle.no_of_seats !== undefined && activeVehicle.no_of_seats !== null && activeVehicle.no_of_seats !== "NA"
+      ? `${activeVehicle.no_of_seats} Seats`
+      : "5 Seats";
 
-  const images = Array.isArray(vehicle.images) ? vehicle.images : [];
+  const images = Array.isArray(activeVehicle.images) ? activeVehicle.images : [];
   const firstUrl = getFirstImageUrl(images);
   const totalImages = images.length;
 
@@ -553,24 +622,51 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
                 {/* Divider */}
                 <hr className="border-gray-100 my-1.5" />
 
-                {/* Details Grid: Category, Seats, Compliance (NO Vehicle ID) */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                {/* Details Grid: 4 Classification Types + Seats + Compliance */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                  {/* 1. Transport Type */}
                   <div className="flex items-center gap-1.5">
-                    <span className="text-gray-500 text-[11px]">Category:</span>
-                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[11px] font-bold uppercase bg-blue-50 text-blue-700 border border-blue-200">
-                      🏷️ {categoryName}
+                    <span className="text-gray-500 text-[11px] font-medium">Transport:</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold uppercase bg-blue-50 text-blue-700 border border-blue-200">
+                      {transportType === "Bus" ? "🚌 Bus" : "🚗 Car"}
                     </span>
                   </div>
 
+                  {/* 2. Car / Bus Type */}
                   <div className="flex items-center gap-1.5">
-                    <span className="text-gray-500 text-[11px]">Seats:</span>
+                    <span className="text-gray-500 text-[11px] font-medium">Type:</span>
+                    <span className="font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded text-[11px]">
+                      {vehicleType}
+                    </span>
+                  </div>
+
+                  {/* 3. Model */}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-gray-500 text-[11px] font-medium">Model:</span>
+                    <span className="font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded text-[11px]">
+                      {vehicleModel}
+                    </span>
+                  </div>
+
+                  {/* 4. Fuel Type */}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-gray-500 text-[11px] font-medium">Fuel:</span>
+                    <span className="font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[11px] capitalize">
+                      {fuelType && fuelType !== "—" ? `⛽ ${fuelType}` : "—"}
+                    </span>
+                  </div>
+
+                  {/* 5. Seats */}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-gray-500 text-[11px] font-medium">Seats:</span>
                     <span className="font-semibold text-gray-800 bg-gray-100 px-2 py-0.5 rounded text-[11px]">
                       💺 {seats}
                     </span>
                   </div>
 
+                  {/* 6. Compliance */}
                   <div className="flex items-center gap-1.5">
-                    <span className="text-gray-500 text-[11px]">Compliance:</span>
+                    <span className="text-gray-500 text-[11px] font-medium">Compliance:</span>
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
                       <MdVerified className="text-emerald-500 text-xs" />
                       {documents.filter((d) => !!d.id || !!d.expiryDate || !!d.fileUrl).length} Docs

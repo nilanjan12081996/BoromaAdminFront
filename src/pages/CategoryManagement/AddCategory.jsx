@@ -7,19 +7,15 @@ import { toast } from "react-toastify";
 import { CgAdd } from "react-icons/cg";
 
 export const KEY_NAME_OPTIONS = [
-  { value: "transport type", label: "transport type" },
-  { value: "car type", label: "car type" },
-  { value: "bus type", label: "bus type" },
-  { value: "bus model", label: "bus model" },
-  { value: "car model", label: "car model" },
-  { value: "fuel tank", label: "fuel tank" },
+  "transport_type",
+  "car_type",
+  "bus_type",
+  "car_model",
+  "bus_model",
+  "fuel_type",
 ];
 
-const AddCategory = ({
-  isOpen,
-  onClose,
-  onCategoryAdded,
-}) => {
+const AddCategory = ({ isOpen, onClose, onCategoryAdded }) => {
   const [submitting, setSubmitting] = useState(false);
   const dispatch = useDispatch();
 
@@ -40,34 +36,27 @@ const AddCategory = ({
     setSubmitting(true);
     const newCategoryPayload = {
       category_name: data.category_name.trim(),
-      short_name: data.short_name ? data.short_name.trim() : "",
+      short_name: data.short_name.trim(),
       status: parseInt(data.status, 10),
     };
 
     try {
-      // 1. Redux / API call (ready for backend endpoint)
-      await dispatch(addCategory(newCategoryPayload));
-
-      // 2. Optimistic / local state update callback
-      if (onCategoryAdded) {
-        onCategoryAdded(newCategoryPayload);
-      }
+      const res = await dispatch(addCategory(newCategoryPayload)).unwrap();
 
       toast.success("Category added successfully!");
+      if (onCategoryAdded) {
+        onCategoryAdded(res?.data || newCategoryPayload);
+      }
       reset();
       onClose();
-
-      // Refetch from server
-      dispatch(getCategory());
+      dispatch(getCategory({ force: true }));
     } catch (err) {
       console.error("Add category error:", err);
-      // Fallback: still notify local update
-      if (onCategoryAdded) {
-        onCategoryAdded(newCategoryPayload);
-      }
-      toast.success("Category added locally!");
-      reset();
-      onClose();
+      const msg =
+        typeof err === "string"
+          ? err
+          : err?.message || "Failed to add category";
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -81,32 +70,37 @@ const AddCategory = ({
   return (
     <Modal show={isOpen} size="md" onClose={handleModalClose}>
       <form onSubmit={handleSubmit(onSubmit)}>
-        <Modal.Header className="border-b border-gray-100">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-red-50 flex items-center justify-center text-[#bf0300]">
+        <Modal.Header className="border-b border-gray-100 py-3.5 px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-full bg-red-50 flex items-center justify-center text-[#bf0300] shrink-0">
               <CgAdd className="text-xl" />
             </div>
-            <span className="text-lg font-bold text-gray-800">
-              Add New Category
-            </span>
+            <div>
+              <span className="text-lg font-bold text-gray-800">
+                Add New Category
+              </span>
+              <p className="text-xs text-gray-400">
+                Create category and select appropriate key name
+              </p>
+            </div>
           </div>
         </Modal.Header>
 
-        <Modal.Body>
-          <div className="space-y-4 py-2">
+        <Modal.Body className="p-6">
+          <div className="space-y-4">
+            {/* 1. Category Name */}
             <div>
-              <div className="mb-2 block">
+              <div className="mb-1.5 block">
                 <Label
                   htmlFor="category_name"
-                  value="Category Name"
+                  value="Category Name *"
                   className="font-medium text-gray-700"
                 />
-                <span className="text-red-500 ml-1">*</span>
               </div>
               <TextInput
                 id="category_name"
                 type="text"
-                placeholder="e.g. Bus, Sedan, SUV, Traveller"
+                placeholder="e.g. Bus, Sedan, SUV, Swift, Diesel"
                 {...register("category_name", {
                   required: "Category Name is required",
                   minLength: {
@@ -119,14 +113,14 @@ const AddCategory = ({
               />
             </div>
 
+            {/* 2. Key Name */}
             <div>
-              <div className="mb-2 block">
+              <div className="mb-1.5 block">
                 <Label
                   htmlFor="short_name"
-                  value="Key Name"
+                  value="Key Name *"
                   className="font-medium text-gray-700"
                 />
-                <span className="text-red-500 ml-1">*</span>
               </div>
               <Select
                 id="short_name"
@@ -137,22 +131,22 @@ const AddCategory = ({
                 helperText={errors.short_name?.message}
               >
                 <option value="">Select Key Name</option>
-                {KEY_NAME_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
+                {KEY_NAME_OPTIONS.map((key) => (
+                  <option key={key} value={key}>
+                    {key}
                   </option>
                 ))}
               </Select>
             </div>
 
+            {/* 3. Status */}
             <div>
-              <div className="mb-2 block">
+              <div className="mb-1.5 block">
                 <Label
                   htmlFor="status"
-                  value="Status"
+                  value="Status *"
                   className="font-medium text-gray-700"
                 />
-                <span className="text-red-500 ml-1">*</span>
               </div>
               <Select
                 id="status"
@@ -169,7 +163,7 @@ const AddCategory = ({
           </div>
         </Modal.Body>
 
-        <Modal.Footer className="flex justify-end gap-3 border-t border-gray-100">
+        <Modal.Footer className="flex justify-end gap-3 border-t border-gray-100 py-3.5 px-6">
           <Button
             color="gray"
             type="button"

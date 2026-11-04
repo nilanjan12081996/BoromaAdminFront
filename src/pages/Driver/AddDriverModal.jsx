@@ -2,15 +2,17 @@ import React, { useState } from "react";
 import { Button, Label, Modal, Select, TextInput } from "flowbite-react";
 import { useForm } from "react-hook-form";
 import { toast } from "react-toastify";
+import { useDispatch } from "react-redux";
 import { CgAdd } from "react-icons/cg";
 import {
   HiOutlineUser,
   HiOutlinePhone,
-  HiOutlineIdentification,
-  HiOutlineCreditCard,
+  HiOutlineMail,
 } from "react-icons/hi";
+import { createDriver } from "../../Reducer/DriverSlice";
 
 const AddDriverModal = ({ isOpen, onClose, onDriverAdded }) => {
+  const dispatch = useDispatch();
   const [submitting, setSubmitting] = useState(false);
 
   const {
@@ -20,34 +22,43 @@ const AddDriverModal = ({ isOpen, onClose, onDriverAdded }) => {
     formState: { errors },
   } = useForm({
     defaultValues: {
-      name: "",
-      phone_number: "",
-      driving_licence_number: "",
-      adhaar_card_number: "",
+      driver_name: "",
+      driver_phone: "",
+      driver_email: "",
       status: "1",
     },
   });
 
   const onSubmit = async (data) => {
     setSubmitting(true);
-    const newDriver = {
-      name: data.name.trim(),
-      phone_number: data.phone_number.trim(),
-      driving_licence_number: data.driving_licence_number.trim().toUpperCase(),
-      adhaar_card_number: data.adhaar_card_number.trim(),
-      status: parseInt(data.status, 10),
+
+    const payload = {
+      driver_name: data.driver_name.trim(),
+      driver_phone: data.driver_phone.trim(),
+      driver_email: data.driver_email ? data.driver_email.trim() : null,
+      status: Number(data.status),
     };
 
     try {
-      if (onDriverAdded) {
-        onDriverAdded(newDriver);
+      const res = await dispatch(createDriver(payload));
+
+      if (res?.meta?.requestStatus === "fulfilled" || res?.payload?.success) {
+        const createdData = res?.payload?.data || payload;
+        toast.success(`Driver "${payload.driver_name}" added successfully!`);
+
+        if (onDriverAdded) {
+          onDriverAdded(createdData);
+        }
+        reset();
+        onClose();
+      } else {
+        const errMsg =
+          res?.payload?.message || "Failed to add driver. Please check your inputs.";
+        toast.error(errMsg);
       }
-      toast.success(`Driver "${newDriver.name}" added successfully!`);
-      reset();
-      onClose();
     } catch (err) {
       console.error("Add driver error:", err);
-      toast.error("Failed to add driver. Please check inputs.");
+      toast.error("Failed to add driver. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -61,9 +72,9 @@ const AddDriverModal = ({ isOpen, onClose, onDriverAdded }) => {
   return (
     <Modal show={isOpen} size="md" onClose={handleModalClose}>
       <form onSubmit={handleSubmit(onSubmit)}>
-        <Modal.Header className="border-b border-gray-100">
+        <Modal.Header className="border-b border-gray-100 py-3.5 px-6">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-full bg-red-50 flex items-center justify-center text-[#bf0300]">
+            <div className="w-9 h-9 rounded-full bg-red-50 flex items-center justify-center text-[#bf0300] shrink-0">
               <CgAdd className="text-xl" />
             </div>
             <div>
@@ -71,154 +82,122 @@ const AddDriverModal = ({ isOpen, onClose, onDriverAdded }) => {
                 Add New Driver
               </span>
               <p className="text-xs text-gray-400 font-normal">
-                Enter driver credentials and personal identification details
+                Register driver profile, contact number, and fleet status
               </p>
             </div>
           </div>
         </Modal.Header>
 
-        <Modal.Body>
-          <div className="space-y-4 py-2">
-            {/* Driver Name */}
-            <div>
-              <div className="mb-1.5 block">
-                <Label
-                  htmlFor="driver_name"
-                  value="Driver Full Name *"
-                  className="font-medium text-gray-700"
-                />
-              </div>
-              <TextInput
-                id="driver_name"
-                icon={HiOutlineUser}
-                placeholder="e.g. Rahul Sharma"
-                {...register("name", {
-                  required: "Driver full name is required",
-                  minLength: {
-                    value: 2,
-                    message: "Name must be at least 2 characters",
-                  },
-                })}
-                color={errors.name ? "failure" : "gray"}
-                helperText={errors.name && errors.name.message}
+        {/* Vertically stacked fields (tolai tolai thakbe) */}
+        <Modal.Body className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+          {/* 1. Driver Full Name */}
+          <div>
+            <div className="mb-1.5 block">
+              <Label
+                htmlFor="driver_name"
+                value="Driver Full Name *"
+                className="text-xs font-semibold text-gray-700"
               />
             </div>
+            <TextInput
+              id="driver_name"
+              icon={HiOutlineUser}
+              placeholder="e.g. Rahul Sharma"
+              {...register("driver_name", {
+                required: "Driver full name is required",
+                minLength: {
+                  value: 2,
+                  message: "Name must be at least 2 characters",
+                },
+              })}
+              color={errors.driver_name ? "failure" : undefined}
+              helperText={errors.driver_name?.message}
+            />
+          </div>
 
-            {/* Phone Number */}
-            <div>
-              <div className="mb-1.5 block">
-                <Label
-                  htmlFor="phone_number"
-                  value="Phone Number *"
-                  className="font-medium text-gray-700"
-                />
-              </div>
-              <TextInput
-                id="phone_number"
-                icon={HiOutlinePhone}
-                type="tel"
-                placeholder="e.g. 9876543210"
-                {...register("phone_number", {
-                  required: "Phone number is required",
-                  pattern: {
-                    value: /^[0-9+ -]{8,15}$/,
-                    message: "Please enter a valid phone number",
-                  },
-                })}
-                color={errors.phone_number ? "failure" : "gray"}
-                helperText={errors.phone_number && errors.phone_number.message}
+          {/* 2. Phone Number */}
+          <div>
+            <div className="mb-1.5 block">
+              <Label
+                htmlFor="driver_phone"
+                value="Phone Number (10 digits) *"
+                className="text-xs font-semibold text-gray-700"
               />
             </div>
+            <TextInput
+              id="driver_phone"
+              icon={HiOutlinePhone}
+              type="tel"
+              placeholder="e.g. 9830123456"
+              maxLength={10}
+              {...register("driver_phone", {
+                required: "Phone number is required",
+                pattern: {
+                  value: /^[6-9]\d{9}$/,
+                  message: "Enter a valid 10-digit Indian phone number",
+                },
+              })}
+              color={errors.driver_phone ? "failure" : undefined}
+              helperText={errors.driver_phone?.message}
+            />
+          </div>
 
-            {/* Driving Licence Number */}
-            <div>
-              <div className="mb-1.5 block">
-                <Label
-                  htmlFor="driving_licence_number"
-                  value="Driving Licence Number *"
-                  className="font-medium text-gray-700"
-                />
-              </div>
-              <TextInput
-                id="driving_licence_number"
-                icon={HiOutlineIdentification}
-                placeholder="e.g. WB-02-2019-0045612"
-                className="uppercase"
-                {...register("driving_licence_number", {
-                  required: "Driving licence number is required",
-                  minLength: {
-                    value: 5,
-                    message: "DL number must be at least 5 characters",
-                  },
-                })}
-                color={errors.driving_licence_number ? "failure" : "gray"}
-                helperText={
-                  errors.driving_licence_number &&
-                  errors.driving_licence_number.message
-                }
+          {/* 3. Email Address */}
+          <div>
+            <div className="mb-1.5 block">
+              <Label
+                htmlFor="driver_email"
+                value="Email Address (Optional)"
+                className="text-xs font-semibold text-gray-700"
               />
             </div>
+            <TextInput
+              id="driver_email"
+              icon={HiOutlineMail}
+              type="email"
+              placeholder="e.g. driver@baromatransport.com"
+              {...register("driver_email", {
+                pattern: {
+                  value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+                  message: "Enter a valid email address",
+                },
+              })}
+              color={errors.driver_email ? "failure" : undefined}
+              helperText={errors.driver_email?.message}
+            />
+          </div>
 
-            {/* Aadhaar Card Number */}
-            <div>
-              <div className="mb-1.5 block">
-                <Label
-                  htmlFor="adhaar_card_number"
-                  value="Aadhaar Card Number *"
-                  className="font-medium text-gray-700"
-                />
-              </div>
-              <TextInput
-                id="adhaar_card_number"
-                icon={HiOutlineCreditCard}
-                placeholder="e.g. 4589 1234 5678"
-                {...register("adhaar_card_number", {
-                  required: "Aadhaar card number is required",
-                  minLength: {
-                    value: 8,
-                    message: "Please enter a valid Aadhaar card number",
-                  },
-                })}
-                color={errors.adhaar_card_number ? "failure" : "gray"}
-                helperText={
-                  errors.adhaar_card_number &&
-                  errors.adhaar_card_number.message
-                }
+          {/* 4. Status */}
+          <div>
+            <div className="mb-1.5 block">
+              <Label
+                htmlFor="status"
+                value="Driver Status *"
+                className="text-xs font-semibold text-gray-700"
               />
             </div>
-
-            {/* Status */}
-            <div>
-              <div className="mb-1.5 block">
-                <Label
-                  htmlFor="status"
-                  value="Initial Status"
-                  className="font-medium text-gray-700"
-                />
-              </div>
-              <Select id="status" {...register("status")}>
-                <option value="1">Active</option>
-                <option value="0">Inactive</option>
-              </Select>
-            </div>
+            <Select id="status" {...register("status")}>
+              <option value="1">Active</option>
+              <option value="0">Inactive / Pending</option>
+            </Select>
           </div>
         </Modal.Body>
 
-        <Modal.Footer className="border-t border-gray-100 flex justify-end gap-2">
+        <Modal.Footer className="border-t border-gray-100 py-3.5 px-6 flex justify-end gap-3">
           <Button
             color="gray"
-            type="button"
             onClick={handleModalClose}
             disabled={submitting}
+            className="cursor-pointer"
           >
             Cancel
           </Button>
           <Button
             type="submit"
             disabled={submitting}
-            className="bg-[#bf0300] hover:bg-[#a01618] text-white flex items-center justify-center transition-colors duration-200"
+            className="bg-[#bf0300] hover:bg-[#a01618] text-white font-semibold cursor-pointer"
           >
-            {submitting ? "Adding..." : "Add Driver"}
+            {submitting ? "Saving Driver..." : "Save Driver"}
           </Button>
         </Modal.Footer>
       </form>
@@ -227,4 +206,3 @@ const AddDriverModal = ({ isOpen, onClose, onDriverAdded }) => {
 };
 
 export default AddDriverModal;
-

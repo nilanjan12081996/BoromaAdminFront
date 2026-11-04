@@ -34,14 +34,15 @@ const UpdateCategory = ({
   const isCustomOption =
     currentShortName &&
     !KEY_NAME_OPTIONS.some(
-      (opt) => opt.value.toLowerCase() === currentShortName.toLowerCase()
+      (opt) => opt.toLowerCase() === currentShortName.toLowerCase()
     );
 
+  // Pre-fill form when category is opened
   useEffect(() => {
     if (category) {
       setValue("category_name", category.category_name || "");
       setValue("short_name", currentShortName);
-      setValue("status", category.status ? "1" : "0");
+      setValue("status", category.status === 1 || category.status === "1" ? "1" : "0");
     }
   }, [category, currentShortName, setValue]);
 
@@ -51,32 +52,26 @@ const UpdateCategory = ({
       id: category?.id,
       category_id: category?.id,
       category_name: data.category_name.trim(),
-      short_name: data.short_name ? data.short_name.trim() : "",
+      short_name: data.short_name.trim(),
       status: parseInt(data.status, 10),
     };
 
     try {
-      // 1. Redux / API call (ready for backend endpoint)
-      await dispatch(updateCategory(updatedPayload));
-
-      // 2. Optimistic / local state update callback
-      if (onCategoryUpdated) {
-        onCategoryUpdated(updatedPayload);
-      }
+      const res = await dispatch(updateCategory(updatedPayload)).unwrap();
 
       toast.success("Category updated successfully!");
+      if (onCategoryUpdated) {
+        onCategoryUpdated(res?.data || updatedPayload);
+      }
       onClose();
-
-      // Refetch from server
-      dispatch(getCategory());
+      dispatch(getCategory({ force: true }));
     } catch (err) {
       console.error("Update category error:", err);
-      // Fallback: still notify local update
-      if (onCategoryUpdated) {
-        onCategoryUpdated(updatedPayload);
-      }
-      toast.success("Category updated locally!");
-      onClose();
+      const msg =
+        typeof err === "string"
+          ? err
+          : err?.message || "Failed to update category";
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -90,30 +85,35 @@ const UpdateCategory = ({
   return (
     <Modal show={isOpen} size="md" onClose={handleModalClose}>
       <form onSubmit={handleSubmit(onSubmit)}>
-        <Modal.Header className="border-b border-gray-100">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600">
+        <Modal.Header className="border-b border-gray-100 py-3.5 px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
               <FiEdit2 className="text-lg" />
             </div>
-            <span className="text-lg font-bold text-gray-800">
-              Edit Category
-            </span>
+            <div>
+              <span className="text-lg font-bold text-gray-800">
+                Edit Category
+              </span>
+              <p className="text-xs text-gray-400">
+                Update category name, key name, or status
+              </p>
+            </div>
           </div>
         </Modal.Header>
 
-        <Modal.Body>
-          <div className="space-y-4 py-2">
+        <Modal.Body className="p-6">
+          <div className="space-y-4">
+            {/* Category Name */}
             <div>
-              <div className="mb-2 block">
+              <div className="mb-1.5 block">
                 <Label
-                  htmlFor="category_name"
-                  value="Category Name"
+                  htmlFor="edit_category_name"
+                  value="Category Name *"
                   className="font-medium text-gray-700"
                 />
-                <span className="text-red-500 ml-1">*</span>
               </div>
               <TextInput
-                id="category_name"
+                id="edit_category_name"
                 type="text"
                 placeholder="Enter Category Name"
                 {...register("category_name", {
@@ -128,17 +128,17 @@ const UpdateCategory = ({
               />
             </div>
 
+            {/* Key Name */}
             <div>
-              <div className="mb-2 block">
+              <div className="mb-1.5 block">
                 <Label
-                  htmlFor="short_name"
-                  value="Key Name"
+                  htmlFor="edit_short_name"
+                  value="Key Name *"
                   className="font-medium text-gray-700"
                 />
-                <span className="text-red-500 ml-1">*</span>
               </div>
               <Select
-                id="short_name"
+                id="edit_short_name"
                 {...register("short_name", {
                   required: "Key Name is required",
                 })}
@@ -146,30 +146,28 @@ const UpdateCategory = ({
                 helperText={errors.short_name?.message}
               >
                 <option value="">Select Key Name</option>
-                {KEY_NAME_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
+                {KEY_NAME_OPTIONS.map((key) => (
+                  <option key={key} value={key}>
+                    {key}
                   </option>
                 ))}
                 {isCustomOption && (
-                  <option value={currentShortName}>
-                    {currentShortName}
-                  </option>
+                  <option value={currentShortName}>{currentShortName}</option>
                 )}
               </Select>
             </div>
 
+            {/* Status */}
             <div>
-              <div className="mb-2 block">
+              <div className="mb-1.5 block">
                 <Label
-                  htmlFor="status"
-                  value="Status"
+                  htmlFor="edit_status"
+                  value="Status *"
                   className="font-medium text-gray-700"
                 />
-                <span className="text-red-500 ml-1">*</span>
               </div>
               <Select
-                id="status"
+                id="edit_status"
                 {...register("status", {
                   required: "Status is required",
                 })}
@@ -183,7 +181,7 @@ const UpdateCategory = ({
           </div>
         </Modal.Body>
 
-        <Modal.Footer className="flex justify-end gap-3 border-t border-gray-100">
+        <Modal.Footer className="flex justify-end gap-3 border-t border-gray-100 py-3.5 px-6">
           <Button
             color="gray"
             type="button"

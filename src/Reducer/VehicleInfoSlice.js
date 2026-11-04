@@ -18,19 +18,19 @@ import nodeApi from "../store/nodeApi";
  * =========================================================================
  */
 
-// 1. GET ALL VEHICLE INFO
+// 1. GET ALL VEHICLE INFO (Complete vehicle details)
 export const getAllVehicleInfo = createAsyncThunk(
   "vehicleInfo/getAllVehicleInfo",
   async (_, { rejectWithValue }) => {
     try {
       let response;
       try {
-        response = await nodeApi.get("/vehicle-info/details");
+        response = await nodeApi.get("/category-vehicle-map/vehicle-details");
       } catch (err) {
         try {
-          response = await nodeApi.get("/vehicle-info/get");
+          response = await nodeApi.get("/vehicle-info/vehicle-details");
         } catch (err2) {
-          response = await nodeApi.get("/vehicle-info/getAll");
+          response = await nodeApi.get("/vehicle-info/details");
         }
       }
       if (response?.status === 200 || response?.data?.success) {
@@ -53,6 +53,36 @@ export const getAllVehicleInfo = createAsyncThunk(
         return false;
       }
     },
+  }
+);
+
+// 1.1 GET SINGLE VEHICLE DETAILS: /vehicle-details/:vehicle_id
+export const getVehicleDetails = createAsyncThunk(
+  "vehicleInfo/getVehicleDetails",
+  async (vehicleId, { rejectWithValue }) => {
+    try {
+      let response;
+      try {
+        response = await nodeApi.get(
+          `/category-vehicle-map/vehicle-details/${vehicleId}`
+        );
+      } catch (err) {
+        try {
+          response = await nodeApi.get(
+            `/vehicle-info/vehicle-details/${vehicleId}`
+          );
+        } catch (err2) {
+          response = await nodeApi.get(`/vehicle-info/details/${vehicleId}`);
+        }
+      }
+      if (response?.status === 200 || response?.data?.success) {
+        return response?.data;
+      } else {
+        return rejectWithValue(response?.data);
+      }
+    } catch (error) {
+      return rejectWithValue(error?.response?.data || error?.message);
+    }
   }
 );
 

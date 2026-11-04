@@ -1,62 +1,193 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Button, Label, Modal, Select, TextInput } from "flowbite-react";
 import { useForm } from "react-hook-form";
-import { useDispatch, useSelector } from "react-redux";
+import { useDispatch } from "react-redux";
 import { createVehicleInfo, getAllVehicleInfo } from "../../Reducer/VehicleInfoSlice";
-import { getCategory } from "../../Reducer/CategorySlice";
 import { toast } from "react-toastify";
 import { CgAdd } from "react-icons/cg";
 import { validateVehicleNumber } from "../../utils/vehicleValidation";
+import nodeApi from "../../store/nodeApi";
 
 const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
   const [submitting, setSubmitting] = useState(false);
   const dispatch = useDispatch();
 
-  const { categoryList } = useSelector((state) => state?.category || {});
+  // 1. Transport types: GET /api/category/transport-types
+  const [transportTypes, setTransportTypes] = useState([
+    { id: 1, value: "car", label: "Car" },
+    { id: 2, value: "bus", label: "Bus" },
+  ]);
 
-  // Fetch categories when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      dispatch(getCategory());
-    }
-  }, [isOpen, dispatch]);
+  // 2. Car types: GET /api/category/car-types
+  const [carTypes, setCarTypes] = useState([
+    { id: 3, value: "sedan", label: "Sedan" },
+    { id: 4, value: "suv", label: "SUV" },
+    { id: 5, value: "prem-sed", label: "Premium Sedan (prem-sed)" },
+    { id: 6, value: "prem-suv", label: "Premium SUV (prem-suv)" },
+  ]);
 
-  const categories = useMemo(() => {
-    const list =
-      categoryList?.data ||
-      categoryList?.categories ||
-      categoryList?.res ||
-      categoryList?.result ||
-      (Array.isArray(categoryList) ? categoryList : []);
-    return Array.isArray(list) ? list : [];
-  }, [categoryList]);
+  // 3. Bus types: GET /api/category/bus-types
+  const [busTypes, setBusTypes] = useState([
+    { id: 7, value: "10-15 seater", label: "10-15 Seater" },
+    { id: 8, value: "15-17 seater", label: "15-17 Seater" },
+    { id: 9, value: "17-26 seater", label: "17-26 Seater" },
+    { id: 10, value: "26-33 seater", label: "26-33 Seater" },
+    { id: 11, value: "33-41 seater", label: "33-41 Seater" },
+    { id: 12, value: "41-55 seater", label: "41-55 Seater" },
+  ]);
+
+  // 4. Fuel types: GET /api/category/fuel-types
+  const [fuelTypes, setFuelTypes] = useState([
+    { id: 13, value: "petrol", label: "Petrol" },
+    { id: 14, value: "diesel", label: "Diesel" },
+    { id: 15, value: "cng", label: "CNG" },
+    { id: 16, value: "ev", label: "Electric Vehicle (EV)" },
+  ]);
+
+  // 5. Car models: GET /api/category/car-model
+  const [carModels, setCarModels] = useState([
+    { id: 17, value: "swift", label: "Swift" },
+    { id: 18, value: "dzire", label: "Dzire" },
+    { id: 19, value: "wagon-r", label: "Wagon-R" },
+    { id: 20, value: "innova", label: "Innova" },
+  ]);
+
+  // 6. Bus models: GET /api/category/bus-model
+  const [busModels, setBusModels] = useState([
+    { id: 21, value: "bharat-benz", label: "Bharat Benz" },
+    { id: 22, value: "royal-cruiser", label: "Royal Cruiser" },
+  ]);
 
   const {
     register,
     handleSubmit,
+    watch,
+    setValue,
     reset,
     formState: { errors },
   } = useForm({
     defaultValues: {
-      category_id: "",
+      transport_type: "",
+      vehicle_type: "",
+      vehicle_model: "",
+      fuel_type: "",
       vehicle_no: "",
       no_of_seat: "",
       status: "1",
     },
   });
 
+  const selectedTransportType = watch("transport_type");
+
+  // Fetch dropdown APIs when modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const GROUP_KEYS = [
+      "frequency_type",
+      "car_type",
+      "bus_type",
+      "car_model",
+      "bus_model",
+      "fuel_type",
+      "transport_type",
+    ];
+    const getItemValue = (i) => {
+      const s = (i.short_name || "").toLowerCase().trim();
+      if (GROUP_KEYS.includes(s) && i.category_name) {
+        return i.category_name.toLowerCase().trim();
+      }
+      return (i.short_name || i.category_name || "").toLowerCase().trim();
+    };
+
+    // Single unified API to fetch all categories grouped by short_name
+    nodeApi
+      .get("/category/by-short-name")
+      .then((res) => {
+        const groups = res?.data?.data || {};
+
+        const mapItems = (rawList) => {
+          if (!Array.isArray(rawList)) return [];
+          return rawList.map((i) => ({
+            id: i.id,
+            value: getItemValue(i),
+            label: i.category_name || i.short_name,
+          }));
+        };
+
+        const tTypes = mapItems(groups.Transport_Type || groups.transport_type);
+        if (tTypes.length > 0) setTransportTypes(tTypes);
+
+        const cTypes = mapItems(groups.Car_Type || groups.car_type);
+        if (cTypes.length > 0) setCarTypes(cTypes);
+
+        const bTypes = mapItems(groups.Bus_Type || groups.bus_type);
+        if (bTypes.length > 0) setBusTypes(bTypes);
+
+        const fTypes = mapItems(groups.Fuel_Type || groups.fuel_type);
+        if (fTypes.length > 0) setFuelTypes(fTypes);
+
+        const cModels = mapItems(groups.Car_Model || groups.car_model);
+        if (cModels.length > 0) setCarModels(cModels);
+
+        const bModels = mapItems(groups.Bus_Model || groups.bus_model);
+        if (bModels.length > 0) setBusModels(bModels);
+      })
+      .catch((err) => console.warn("by-short-name API error:", err));
+  }, [isOpen]);
+
+  // When transport type changes, reset dependent fields
+  useEffect(() => {
+    setValue("vehicle_type", "");
+    setValue("vehicle_model", "");
+  }, [selectedTransportType, setValue]);
+
   const onSubmit = async (data) => {
     setSubmitting(true);
-    const selectedCategory = categories.find(
-      (c) => String(c.id) === String(data.category_id)
+
+    const selectedTransport = transportTypes.find(
+      (t) => t.value === data.transport_type || String(t.id) === String(data.transport_type)
     );
 
+    const typePool = data.transport_type === "bus" ? busTypes : carTypes;
+    const selectedType = typePool.find(
+      (t) => t.value === data.vehicle_type || String(t.id) === String(data.vehicle_type)
+    );
+
+    const modelPool = data.transport_type === "bus" ? busModels : carModels;
+    const selectedModel = modelPool.find(
+      (m) => m.value === data.vehicle_model || String(m.id) === String(data.vehicle_model)
+    );
+
+    const selectedFuel = fuelTypes.find(
+      (f) => f.value === data.fuel_type || String(f.id) === String(data.fuel_type)
+    );
+
+    const allCatIds = [
+      selectedTransport?.id,
+      selectedType?.id,
+      selectedModel?.id,
+      selectedFuel?.id,
+    ].filter((id) => id !== undefined && id !== null && !isNaN(Number(id)));
+
+    const primaryCatId = selectedType?.id || selectedTransport?.id || (allCatIds.length > 0 ? allCatIds[0] : null);
+
+    const displayCategoryName =
+      selectedType?.label ||
+      selectedTransport?.label ||
+      (data.transport_type === "bus" ? "Bus" : "Car");
+
     const payload = {
-      category_id: data.category_id ? parseInt(data.category_id, 10) : null,
-      category_name: selectedCategory ? selectedCategory.category_name : "NA",
       vehicle_no: data.vehicle_no.trim().toUpperCase(),
       no_of_seat: data.no_of_seat ? parseInt(data.no_of_seat, 10) : null,
       status: parseInt(data.status, 10),
+      category_id: primaryCatId ? Number(primaryCatId) : null,
+      category_ids: allCatIds.length > 0 ? allCatIds : undefined,
+      category_name: displayCategoryName,
+      transport_type: data.transport_type,
+      vehicle_type: data.vehicle_type,
+      vehicle_model: data.vehicle_model,
+      fuel_type: data.fuel_type,
     };
 
     try {
@@ -76,7 +207,7 @@ const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
         if (onVehicleAdded) onVehicleAdded({ ...payload, id: newVehicleId });
         reset();
         onClose();
-        dispatch(getAllVehicleInfo());
+        dispatch(getAllVehicleInfo({ force: true }));
       } else {
         const errMsg =
           res?.payload?.message ||
@@ -98,57 +229,183 @@ const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
   };
 
   return (
-    <Modal show={isOpen} size="lg" onClose={handleClose}>
+    <Modal show={isOpen} size="2xl" onClose={handleClose}>
       <form onSubmit={handleSubmit(onSubmit)}>
-        <Modal.Header className="border-b border-gray-100">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-red-50 flex items-center justify-center text-[#bf0300]">
+        <Modal.Header className="border-b border-gray-100 py-3.5 px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-full bg-red-50 flex items-center justify-center text-[#bf0300] shrink-0">
               <CgAdd className="text-xl" />
             </div>
-            <span className="text-lg font-bold text-gray-800">
-              Add New Vehicle
-            </span>
+            <div>
+              <span className="text-lg font-bold text-gray-800">
+                Add New Vehicle
+              </span>
+              <p className="text-xs text-gray-400">
+                Register a new vehicle with transport type, specifications, and seat capacity
+              </p>
+            </div>
           </div>
         </Modal.Header>
 
-        <Modal.Body className="max-h-[75vh] overflow-y-auto">
-          <div className="space-y-4 py-2">
-            {/* 1. Category */}
+        <Modal.Body className="p-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* 1. Transport Type */}
             <div>
-              <div className="mb-2 block">
+              <div className="mb-1.5 block">
                 <Label
-                  htmlFor="category_id"
-                  value="Category Name"
-                  className="font-medium text-gray-700"
+                  htmlFor="transport_type"
+                  value="1. Transport Type *"
+                  className="text-xs font-semibold text-gray-700"
                 />
-                <span className="text-red-500 ml-1">*</span>
               </div>
               <Select
-                id="category_id"
-                {...register("category_id", {
-                  required: "Category is required",
+                id="transport_type"
+                {...register("transport_type", {
+                  required: "Transport Type is required",
                 })}
-                color={errors.category_id ? "failure" : undefined}
-                helperText={errors.category_id?.message}
+                color={errors.transport_type ? "failure" : undefined}
+                helperText={errors.transport_type?.message}
               >
-                <option value="">Select Category</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.category_name} {cat.short_name ? `(${cat.short_name})` : ""}
+                <option value="">Select Transport Type</option>
+                {transportTypes.map((t) => (
+                  <option key={t.id || t.value} value={t.value}>
+                    {t.label}
                   </option>
                 ))}
               </Select>
             </div>
 
-            {/* 2. Vehicle Number */}
+            {/* 2. Car Type or Bus Type (or Type) */}
             <div>
-              <div className="mb-2 block">
+              <div className="mb-1.5 block">
+                <Label
+                  htmlFor="vehicle_type"
+                  value={
+                    selectedTransportType === "car"
+                      ? "2. Car Type *"
+                      : selectedTransportType === "bus"
+                      ? "2. Bus Type *"
+                      : "2. Type *"
+                  }
+                  className="text-xs font-semibold text-gray-700"
+                />
+              </div>
+              <Select
+                id="vehicle_type"
+                disabled={!selectedTransportType}
+                {...register("vehicle_type", {
+                  required: "Vehicle Type is required",
+                })}
+                color={errors.vehicle_type ? "failure" : undefined}
+                helperText={errors.vehicle_type?.message}
+              >
+                <option value="">
+                  {!selectedTransportType
+                    ? "Select Transport Type first"
+                    : selectedTransportType === "car"
+                    ? "Select Car Type"
+                    : "Select Bus Type"}
+                </option>
+                {selectedTransportType === "car" &&
+                  carTypes.map((t) => (
+                    <option key={t.id || t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                {selectedTransportType === "bus" &&
+                  busTypes.map((t) => (
+                    <option key={t.id || t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+              </Select>
+            </div>
+
+            {/* 3. Car Model or Bus Model (or Model) */}
+            <div>
+              <div className="mb-1.5 block">
+                <Label
+                  htmlFor="vehicle_model"
+                  value={
+                    selectedTransportType === "car"
+                      ? "3. Car Model *"
+                      : selectedTransportType === "bus"
+                      ? "3. Bus Model *"
+                      : "3. Model *"
+                  }
+                  className="text-xs font-semibold text-gray-700"
+                />
+              </div>
+              <Select
+                id="vehicle_model"
+                disabled={!selectedTransportType}
+                {...register("vehicle_model", {
+                  required:
+                    selectedTransportType === "car"
+                      ? "Car Model is required"
+                      : selectedTransportType === "bus"
+                      ? "Bus Model is required"
+                      : "Model is required",
+                })}
+                color={errors.vehicle_model ? "failure" : undefined}
+                helperText={errors.vehicle_model?.message}
+              >
+                <option value="">
+                  {!selectedTransportType
+                    ? "Select Transport Type first"
+                    : selectedTransportType === "car"
+                    ? "Select Car Model"
+                    : "Select Bus Model"}
+                </option>
+                {selectedTransportType === "car" &&
+                  carModels.map((m) => (
+                    <option key={m.id || m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                {selectedTransportType === "bus" &&
+                  busModels.map((m) => (
+                    <option key={m.id || m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+              </Select>
+            </div>
+
+            {/* 4. Fuel Type */}
+            <div>
+              <div className="mb-1.5 block">
+                <Label
+                  htmlFor="fuel_type"
+                  value="4. Fuel Type *"
+                  className="text-xs font-semibold text-gray-700"
+                />
+              </div>
+              <Select
+                id="fuel_type"
+                {...register("fuel_type", {
+                  required: "Fuel Type is required",
+                })}
+                color={errors.fuel_type ? "failure" : undefined}
+                helperText={errors.fuel_type?.message}
+              >
+                <option value="">Select Fuel Type</option>
+                {fuelTypes.map((f) => (
+                  <option key={f.id || f.value} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            {/* 5. Vehicle Number */}
+            <div>
+              <div className="mb-1.5 block">
                 <Label
                   htmlFor="vehicle_no"
-                  value="Vehicle Number"
-                  className="font-medium text-gray-700"
+                  value="Vehicle Number *"
+                  className="text-xs font-semibold text-gray-700"
                 />
-                <span className="text-red-500 ml-1">*</span>
               </div>
               <TextInput
                 id="vehicle_no"
@@ -164,21 +421,20 @@ const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
               />
             </div>
 
-            {/* 3. Number of Seats */}
+            {/* 6. Number of Seats */}
             <div>
-              <div className="mb-2 block">
+              <div className="mb-1.5 block">
                 <Label
                   htmlFor="no_of_seat"
-                  value="Number of Seats"
-                  className="font-medium text-gray-700"
+                  value="Number of Seats *"
+                  className="text-xs font-semibold text-gray-700"
                 />
-                <span className="text-red-500 ml-1">*</span>
               </div>
               <TextInput
                 id="no_of_seat"
                 type="number"
                 min="1"
-                placeholder="e.g. 40"
+                placeholder="e.g. 5 or 40"
                 {...register("no_of_seat", {
                   required: "Number of Seats is required",
                   min: { value: 1, message: "Seats must be at least 1" },
@@ -188,15 +444,14 @@ const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
               />
             </div>
 
-            {/* 4. Status */}
+            {/* 7. Status */}
             <div>
-              <div className="mb-2 block">
+              <div className="mb-1.5 block">
                 <Label
                   htmlFor="status"
-                  value="Status"
-                  className="font-medium text-gray-700"
+                  value="Status *"
+                  className="text-xs font-semibold text-gray-700"
                 />
-                <span className="text-red-500 ml-1">*</span>
               </div>
               <Select
                 id="status"
@@ -213,7 +468,7 @@ const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
           </div>
         </Modal.Body>
 
-        <Modal.Footer className="flex justify-end gap-3 border-t border-gray-100">
+        <Modal.Footer className="flex justify-end gap-3 border-t border-gray-100 py-3.5 px-6">
           <Button
             color="gray"
             type="button"

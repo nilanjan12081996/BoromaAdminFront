@@ -40,8 +40,8 @@ const ManageCategory = () => {
   const dispatch = useDispatch();
   const { categoryList, loading } = useSelector((state) => state?.category || {});
 
-  // Local state to support instant interactive Add / Update / Delete
-  const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
+  // Local state initialized empty so it reflects the actual database
+  const [categories, setCategories] = useState([]);
 
   // Modal control states
   const [openAddModal, setOpenAddModal] = useState(false);
@@ -76,7 +76,7 @@ const ManageCategory = () => {
       categoryList?.result ||
       (Array.isArray(categoryList) ? categoryList : null);
 
-    if (Array.isArray(apiData) && apiData.length > 0) {
+    if (Array.isArray(apiData)) {
       const mapped = apiData.map((item, index) => ({
         id: item.id || item._id || index + 1,
         category_name: item.category_name || item.name || item.categoryName || "",

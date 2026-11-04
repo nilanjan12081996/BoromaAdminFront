@@ -69,6 +69,95 @@ const PlateRenderer = ({ vehicleNo }) => (
   </div>
 );
 
+const TRANSPORT_KEYS = ["bus", "car"];
+const VEHICLE_TYPE_KEYS = [
+  "sedan",
+  "suv",
+  "prem-sed",
+  "prem-suv",
+  "10-15 seater",
+  "15-17 seater",
+  "17-26 seater",
+  "26-33 seater",
+  "33-41 seater",
+  "41-55 seater",
+];
+const VEHICLE_MODEL_KEYS = [
+  "swift",
+  "dzire",
+  "wagon-r",
+  "innova",
+  "bharat-benz",
+  "royal-cruiser",
+];
+const FUEL_TYPE_KEYS = ["petrol", "diesel", "cng", "ev"];
+
+const extractVehicleTypes = (item) => {
+  const rawCats = Array.isArray(item?.categories) ? item.categories : [];
+
+  const findCat = (groupKeys, legacyKeys) => {
+    return rawCats.find((c) => {
+      const s = (c.short_name || "").toLowerCase().trim();
+      const n = (c.category_name || "").toLowerCase().trim();
+      return (
+        groupKeys.includes(s) ||
+        legacyKeys.includes(s) ||
+        legacyKeys.some((k) => n === k || n.includes(k) || k.includes(n))
+      );
+    });
+  };
+
+  const transportCat = findCat(["transport_type"], TRANSPORT_KEYS);
+  const vehicleTypeCat = findCat(["car_type", "bus_type"], VEHICLE_TYPE_KEYS);
+  const vehicleModelCat = findCat(["car_model", "bus_model"], VEHICLE_MODEL_KEYS);
+  const fuelTypeCat = findCat(["fuel_type"], FUEL_TYPE_KEYS);
+
+  const isBus =
+    transportCat?.short_name?.toLowerCase() === "bus" ||
+    (transportCat?.category_name || "").toLowerCase() === "bus" ||
+    (item?.transport_type || "").toLowerCase() === "bus" ||
+    (item?.category_name || "").toLowerCase().includes("bus") ||
+    rawCats.some((c) => {
+      const s = (c.short_name || "").toLowerCase();
+      const n = (c.category_name || "").toLowerCase();
+      return (
+        s === "bus_type" ||
+        s === "bus_model" ||
+        s.includes("seater") ||
+        s.includes("benz") ||
+        s.includes("cruiser") ||
+        s === "bus" ||
+        n.includes("seater") ||
+        n.includes("benz") ||
+        n.includes("cruiser") ||
+        n === "bus"
+      );
+    }) ||
+    Number(item?.no_of_seat) > 8;
+
+  const transport_type =
+    item?.transport_type ||
+    (transportCat ? transportCat.category_name || "Bus" : isBus ? "Bus" : "Car");
+
+  const vehicle_type =
+    item?.vehicle_type ||
+    (vehicleTypeCat
+      ? vehicleTypeCat.category_name || vehicleTypeCat.short_name
+      : "");
+
+  const vehicle_model =
+    item?.vehicle_model ||
+    (vehicleModelCat
+      ? vehicleModelCat.category_name || vehicleModelCat.short_name
+      : "");
+
+  const fuel_type =
+    item?.fuel_type ||
+    (fuelTypeCat ? fuelTypeCat.category_name || fuelTypeCat.short_name : "");
+
+  return { transport_type, vehicle_type, vehicle_model, fuel_type };
+};
+
 const Transport = () => {
   const dispatch = useDispatch();
   const { vehicleInfoList, loading } = useSelector(
@@ -142,11 +231,7 @@ const Transport = () => {
 
     if (Array.isArray(apiData)) {
       const mapped = apiData.map((item, index) => {
-        let catName =
-          item.category_name ||
-          (Array.isArray(item.categories) && item.categories.length > 0
-            ? item.categories.map((c) => c.category_name).join(", ")
-            : item.category?.category_name);
+        const types = extractVehicleTypes(item);
 
         const catId =
           item.category_id ||
@@ -155,44 +240,34 @@ const Transport = () => {
             : item.category?.id) ||
           null;
 
-        if (
-          (!catName || catName === "—" || catName === "NA") &&
-          catId &&
-          categories.length > 0
-        ) {
-          const matched = categories.find((c) => String(c.id) === String(catId));
-          if (matched?.category_name) {
-            catName = matched.category_name;
-          }
-        }
-
-        if (!catName) {
-          catName = "—";
-        }
-
         return {
           id: item.id || item._id || index + 1,
           category_id: catId,
-          category_name: catName,
+          category_name: types.transport_type,
+          transport_type: types.transport_type,
+          vehicle_type: types.vehicle_type,
+          vehicle_model: types.vehicle_model,
+          fuel_type: types.fuel_type,
           vehicle_no: item.vehicle_no || item.vehicleNo || item.vehicleno || "",
           no_of_seat:
             item.no_of_seat !== undefined && item.no_of_seat !== null
               ? item.no_of_seat
               : item.no_of_seats !== undefined && item.no_of_seats !== null
-              ? item.no_of_seats
-              : "NA",
+                ? item.no_of_seats
+                : "NA",
           images: Array.isArray(item.images) ? item.images : [],
           status:
             item.status === 1 ||
-            item.status === true ||
-            item.status === "1" ||
-            item.isActive === true
+              item.status === true ||
+              item.status === "1" ||
+              item.isActive === true
               ? 1
               : 0,
           raw: {
             ...item,
+            ...types,
             category_id: catId,
-            category_name: catName,
+            category_name: types.transport_type,
             images: Array.isArray(item.images) ? item.images : [],
           },
         };
@@ -253,10 +328,10 @@ const Transport = () => {
       prev.map((v) =>
         v.id === vId
           ? {
-              ...v,
-              status: numericStatus,
-              raw: { ...v.raw, status: numericStatus },
-            }
+            ...v,
+            status: numericStatus,
+            raw: { ...v.raw, status: numericStatus },
+          }
           : v
       )
     );
@@ -271,8 +346,7 @@ const Transport = () => {
 
       if (res?.meta?.requestStatus === "fulfilled" || res?.payload?.success) {
         toast.info(
-          `Vehicle "${vehicle.vehicle_no || ""}" status set to ${
-            newStatus ? "Active" : "Inactive"
+          `Vehicle "${vehicle.vehicle_no || ""}" status set to ${newStatus ? "Active" : "Inactive"
           }`
         );
       } else {
@@ -282,10 +356,10 @@ const Transport = () => {
           prev.map((v) =>
             v.id === vId
               ? {
-                  ...v,
-                  status: currentStatus ? 1 : 0,
-                  raw: { ...v.raw, status: currentStatus ? 1 : 0 },
-                }
+                ...v,
+                status: currentStatus ? 1 : 0,
+                raw: { ...v.raw, status: currentStatus ? 1 : 0 },
+              }
               : v
           )
         );
@@ -297,10 +371,10 @@ const Transport = () => {
         prev.map((v) =>
           v.id === vId
             ? {
-                ...v,
-                status: currentStatus ? 1 : 0,
-                raw: { ...v.raw, status: currentStatus ? 1 : 0 },
-              }
+              ...v,
+              status: currentStatus ? 1 : 0,
+              raw: { ...v.raw, status: currentStatus ? 1 : 0 },
+            }
             : v
         )
       );
@@ -364,19 +438,19 @@ const Transport = () => {
       prev.map((v) =>
         v.id === updated.id
           ? {
-              ...v,
-              category_id:
-                updated.category_id !== undefined
-                  ? updated.category_id
-                  : v.category_id,
-              category_name:
-                updated.category_name !== undefined
-                  ? updated.category_name
-                  : v.category_name,
-              vehicle_no: updated.vehicle_no,
-              no_of_seat: updated.no_of_seat || "NA",
-              status: updated.status,
-            }
+            ...v,
+            category_id:
+              updated.category_id !== undefined
+                ? updated.category_id
+                : v.category_id,
+            category_name:
+              updated.category_name !== undefined
+                ? updated.category_name
+                : v.category_name,
+            vehicle_no: updated.vehicle_no,
+            no_of_seat: updated.no_of_seat || "NA",
+            status: updated.status,
+          }
           : v
       )
     );
@@ -459,21 +533,28 @@ const Transport = () => {
     () => [
       {
         field: "category_name",
-        headerName: "CATEGORY NAME",
+        headerName: "TRANSPORT TYPE",
         sortable: true,
         filter: true,
         minWidth: 160,
         cellClass: "cursor-pointer",
-        cellRenderer: (params) => (
-          <span
-            className="text-gray-700 font-medium capitalize hover:text-[#536EFF] transition-colors"
-            title="Click to view vehicle details"
-          >
-            {params?.value && params.value !== "—" && params.value !== "NA"
-              ? params.value
-              : "—"}
-          </span>
-        ),
+        cellRenderer: (params) => {
+          const raw = params?.data?.raw || params?.data;
+          const tType = raw?.transport_type || params?.value || "Car";
+          const vType = raw?.vehicle_type;
+          return (
+            <div className="flex flex-col justify-center h-full py-1">
+              <span className="font-bold text-gray-800 text-xs">
+                {tType === "Bus" ? "🚌 Bus" : "🚗 Car"}
+              </span>
+              {vType && (
+                <span className="text-[10px] text-gray-500 font-medium">
+                  {vType}
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
         field: "vehicle_no",
@@ -511,8 +592,8 @@ const Transport = () => {
             title="Click to view vehicle details"
           >
             {params?.value !== undefined &&
-            params?.value !== null &&
-            params?.value !== "NA"
+              params?.value !== null &&
+              params?.value !== "NA"
               ? `${params.value} Seats`
               : "NA"}
           </span>
@@ -566,9 +647,8 @@ const Transport = () => {
                   />
                 ) : null}
                 <div
-                  className={`w-11 h-11 rounded-lg bg-indigo-50 text-[#536EFF] items-center justify-center ${
-                    firstUrl ? "hidden" : "flex"
-                  }`}
+                  className={`w-11 h-11 rounded-lg bg-indigo-50 text-[#536EFF] items-center justify-center ${firstUrl ? "hidden" : "flex"
+                    }`}
                 >
                   <MdDirectionsCar className="text-xl" />
                 </div>
@@ -688,11 +768,10 @@ const Transport = () => {
                   type="button"
                   onClick={() => setViewMode("cards")}
                   title="Card Grid View"
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer ${
-                    viewMode === "cards"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer ${viewMode === "cards"
                       ? "bg-white text-gray-900 shadow-xs"
                       : "text-gray-500 hover:text-gray-800"
-                  }`}
+                    }`}
                 >
                   <MdViewModule className="text-base" />
                   Cards
@@ -701,11 +780,10 @@ const Transport = () => {
                   type="button"
                   onClick={() => setViewMode("table")}
                   title="Table View"
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer ${
-                    viewMode === "table"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer ${viewMode === "table"
                       ? "bg-white text-gray-900 shadow-xs"
                       : "text-gray-500 hover:text-gray-800"
-                  }`}
+                    }`}
                 >
                   <MdViewList className="text-base" />
                   Table
@@ -867,10 +945,10 @@ const Transport = () => {
                             </div>
                           )}
 
-                          {/* Top Badges: Category on Left, Status Toggle on Right */}
+                          {/* Top Badges: Transport Type (Bus / Car) on Left, Status Toggle on Right */}
                           <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none">
-                            <span className="pointer-events-auto inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-white/95 text-gray-800 shadow-sm backdrop-blur-xs border border-gray-100 capitalize">
-                              {catName}
+                            <span className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-white/95 text-gray-800 shadow-sm backdrop-blur-xs border border-gray-100 uppercase tracking-wide">
+                              {v.transport_type === "Bus" ? "🚌 Bus" : "🚗 Car"}
                             </span>
 
                             {/* Interactive Status Switch */}
@@ -882,20 +960,17 @@ const Transport = () => {
                                   handleToggleStatus(v);
                                 }}
                                 title={isActive ? "Click to Deactivate" : "Click to Activate"}
-                                className={`w-8 h-4.5 flex items-center rounded-full p-0.5 cursor-pointer transition-colors ${
-                                  isActive ? "bg-green-500" : "bg-gray-300"
-                                }`}
+                                className={`w-8 h-4.5 flex items-center rounded-full p-0.5 cursor-pointer transition-colors ${isActive ? "bg-green-500" : "bg-gray-300"
+                                  }`}
                               >
                                 <div
-                                  className={`bg-white w-3.5 h-3.5 rounded-full shadow-xs transform transition-transform ${
-                                    isActive ? "translate-x-3.5" : "translate-x-0"
-                                  }`}
+                                  className={`bg-white w-3.5 h-3.5 rounded-full shadow-xs transform transition-transform ${isActive ? "translate-x-3.5" : "translate-x-0"
+                                    }`}
                                 />
                               </button>
                               <span
-                                className={`text-[10px] font-bold ${
-                                  isActive ? "text-green-700" : "text-gray-500"
-                                }`}
+                                className={`text-[10px] font-bold ${isActive ? "text-green-700" : "text-gray-500"
+                                  }`}
                               >
                                 {isActive ? "Active" : "Inactive"}
                               </span>
@@ -929,6 +1004,25 @@ const Transport = () => {
                                 💺 {seats !== "NA" && seats !== "—" ? `${seats} Seats` : "Seat info: N/A"}
                               </span>
                             </div>
+                            {(v.vehicle_type || v.vehicle_model || v.fuel_type) && (
+                              <div className="flex flex-wrap items-center gap-1 mt-2.5">
+                                {v.vehicle_type && (
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                    {v.vehicle_type}
+                                  </span>
+                                )}
+                                {v.vehicle_model && (
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-100">
+                                    {v.vehicle_model}
+                                  </span>
+                                )}
+                                {v.fuel_type && (
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-100 capitalize">
+                                    ⛽ {v.fuel_type}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           {/* Card Action Buttons: View, Upload, Edit, Delete */}
@@ -1007,11 +1101,10 @@ const Transport = () => {
                         key={page}
                         type="button"
                         onClick={() => setCurrentPage(page)}
-                        className={`w-7 h-7 text-xs font-bold rounded-md transition cursor-pointer ${
-                          currentPage === page
+                        className={`w-7 h-7 text-xs font-bold rounded-md transition cursor-pointer ${currentPage === page
                             ? "bg-[#bf0300] text-white shadow-2xs"
                             : "bg-white border border-gray-200 text-gray-700 hover:bg-gray-100"
-                        }`}
+                          }`}
                       >
                         {page}
                       </button>
@@ -1130,10 +1223,10 @@ const Transport = () => {
                     prev.map((v) =>
                       v.id === uploadImagesVehicle.id
                         ? {
-                            ...v,
-                            images: updated.images,
-                            raw: { ...v.raw, images: updated.images },
-                          }
+                          ...v,
+                          images: updated.images,
+                          raw: { ...v.raw, images: updated.images },
+                        }
                         : v
                     )
                   );
