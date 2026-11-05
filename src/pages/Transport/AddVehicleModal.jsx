@@ -58,6 +58,10 @@ const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
     { id: 22, value: "royal-cruiser", label: "Royal Cruiser" },
   ]);
 
+  // Dynamic category groups for any extra short_names added in DB (e.g. Sneha, etc.)
+  const [dynamicCategoryGroups, setDynamicCategoryGroups] = useState([]);
+  const [dynamicValues, setDynamicValues] = useState({});
+
   const {
     register,
     handleSubmit,
@@ -132,6 +136,39 @@ const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
 
         const bModels = mapItems(groups.Bus_Model || groups.bus_model);
         if (bModels.length > 0) setBusModels(bModels);
+
+        // Core fixed keys mapped to top 4 dropdowns
+        const CORE_GROUP_KEYS = [
+          "transport_type",
+          "car_type",
+          "bus_type",
+          "fuel_type",
+          "car_model",
+          "bus_model",
+          "frequency_type",
+        ];
+
+        // Any other short_name in groups will be dynamically rendered as a dropdown!
+        const dynGroups = [];
+        Object.entries(groups).forEach(([key, items]) => {
+          const lowerKey = key.toLowerCase().trim();
+          if (!CORE_GROUP_KEYS.includes(lowerKey) && Array.isArray(items) && items.length > 0) {
+            const label = key
+              .replace(/[-_]/g, " ")
+              .replace(/\b\w/g, (c) => c.toUpperCase());
+
+            dynGroups.push({
+              key,
+              label,
+              options: items.map((i) => ({
+                id: i.id,
+                value: String(i.id),
+                label: i.category_name || i.short_name,
+              })),
+            });
+          }
+        });
+        setDynamicCategoryGroups(dynGroups);
       })
       .catch((err) => console.warn("by-short-name API error:", err));
   }, [isOpen]);
@@ -163,11 +200,16 @@ const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
       (f) => f.value === data.fuel_type || String(f.id) === String(data.fuel_type)
     );
 
+    const dynamicCatIds = Object.values(dynamicValues)
+      .map(Number)
+      .filter((id) => !isNaN(id) && id > 0);
+
     const allCatIds = [
       selectedTransport?.id,
       selectedType?.id,
       selectedModel?.id,
       selectedFuel?.id,
+      ...dynamicCatIds,
     ].filter((id) => id !== undefined && id !== null && !isNaN(Number(id)));
 
     const primaryCatId = selectedType?.id || selectedTransport?.id || (allCatIds.length > 0 ? allCatIds[0] : null);
@@ -225,6 +267,7 @@ const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
 
   const handleClose = () => {
     reset();
+    setDynamicValues({});
     onClose();
   };
 
@@ -398,7 +441,37 @@ const AddVehicleModal = ({ isOpen, onClose, onVehicleAdded }) => {
               </Select>
             </div>
 
-            {/* 5. Vehicle Number */}
+            {/* Dynamic Dropdowns for any extra short_name categories in DB (e.g. Sneha) */}
+            {dynamicCategoryGroups.map((group, idx) => (
+              <div key={group.key}>
+                <div className="mb-1.5 block">
+                  <Label
+                    htmlFor={`dynamic_${group.key}`}
+                    value={`${5 + idx}. ${group.label}`}
+                    className="text-xs font-semibold text-gray-700"
+                  />
+                </div>
+                <Select
+                  id={`dynamic_${group.key}`}
+                  value={dynamicValues[group.key] || ""}
+                  onChange={(e) =>
+                    setDynamicValues((prev) => ({
+                      ...prev,
+                      [group.key]: e.target.value,
+                    }))
+                  }
+                >
+                  <option value="">Select {group.label}</option>
+                  {group.options.map((opt) => (
+                    <option key={opt.id} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ))}
+
+            {/* Vehicle Number */}
             <div>
               <div className="mb-1.5 block">
                 <Label

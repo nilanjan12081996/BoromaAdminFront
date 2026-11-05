@@ -300,6 +300,16 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
     activeVehicle.fuel_type ||
     (fuelTypeCat ? fuelTypeCat.category_name || fuelTypeCat.short_name : "—");
 
+  const KNOWN_KEYS = [
+    "transport_type", "car_type", "bus_type", "fuel_type", "car_model", "bus_model", "frequency_type",
+    ...TRANSPORT_KEYS, ...VEHICLE_TYPE_KEYS, ...VEHICLE_MODEL_KEYS, ...FUEL_TYPE_KEYS
+  ];
+
+  const extraCategories = rawCats.filter((c) => {
+    const s = (c.short_name || "").toLowerCase().trim();
+    return !KNOWN_KEYS.includes(s) && (c.category_name || c.short_name);
+  });
+
   const seats =
     activeVehicle.no_of_seat !== undefined && activeVehicle.no_of_seat !== null && activeVehicle.no_of_seat !== "NA"
       ? `${activeVehicle.no_of_seat} Seats`
@@ -672,6 +682,16 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
                       {documents.filter((d) => !!d.id || !!d.expiryDate || !!d.fileUrl).length} Docs
                     </span>
                   </div>
+
+                  {/* Extra / Dynamic Categories (e.g. Sneha: Sampriti) */}
+                  {extraCategories.map((c) => (
+                    <div key={c.id || c.short_name} className="flex items-center gap-1.5">
+                      <span className="text-gray-500 text-[11px] font-medium">{c.short_name}:</span>
+                      <span className="font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded text-[11px]">
+                        {c.category_name}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
 

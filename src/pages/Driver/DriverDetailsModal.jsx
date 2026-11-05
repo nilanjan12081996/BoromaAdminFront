@@ -1,6 +1,25 @@
 import React, { useState, useEffect } from "react";
 import { Modal, Button, TextInput, Label } from "flowbite-react";
 import { toast } from "react-toastify";
+import { useDispatch, useSelector } from "react-redux";
+import {
+  getDriverDetails,
+  saveDriverDetails,
+  deleteDriverDetails,
+} from "../../Reducer/DriverSlice";
+
+const baseURL = import.meta.env.VITE_NODE_API_BASE_URL
+  ? import.meta.env.VITE_NODE_API_BASE_URL.replace(/\/api\/?$/, "")
+  : "http://localhost:5000";
+
+const getFullDocUrl = (docUrl) => {
+  if (!docUrl) return null;
+  if (docUrl.startsWith("http://") || docUrl.startsWith("https://") || docUrl.startsWith("data:")) {
+    return docUrl;
+  }
+  const clean = docUrl.replace(/^.*[/\\]/, "");
+  return `${baseURL}/uploads/${clean}`;
+};
 import {
   HiOutlinePhone,
   HiOutlineMail,
@@ -22,14 +41,12 @@ const DRIVER_DOC_CONFIGS = [
     title: "Driving Licence",
     subType: "Commercial / Transport Driving Licence",
     icon: "licence",
-    placeholderNum: "e.g. WB-02-2024-0012345",
   },
   {
     key: "aadhaar_card",
     title: "Aadhaar Card",
     subType: "Government UIDAI National Identity Card",
     icon: "aadhaar",
-    placeholderNum: "e.g. 4589 1234 5678",
   },
 ];
 
@@ -53,16 +70,21 @@ const DriverDetailsModal = ({
   onClose,
   driver,
 }) => {
+  const dispatch = useDispatch();
   const driverId = driver?.id;
-  const storageKey = driverId ? `boroma_driver_docs_${driverId}` : null;
+  const { driverDetailsList, detailsLoading } = useSelector(
+    (state) => state.driver || {}
+  );
 
-  // Documents state
+  const [savingDoc, setSavingDoc] = useState(false);
+
+  // Documents state (default structure)
   const [documents, setDocuments] = useState(() => {
     return DRIVER_DOC_CONFIGS.map((cfg) => ({
       key: cfg.key,
       title: cfg.title,
       subType: cfg.subType,
-      docNumber: "",
+      id: null,
       expiryDate: "",
       fileUrl: null,
       fileName: "",
@@ -78,56 +100,56 @@ const DriverDetailsModal = ({
   const [formData, setFormData] = useState({
     key: "driving_licence",
     title: "Driving Licence",
-    docNumber: "",
     expiryDate: "",
     file: null,
     fileName: "",
     fileUrl: null,
   });
 
-  // Load saved documents for this driver from localStorage on mount or driver change
+  // Fetch driver compliance details from API when modal opens
   useEffect(() => {
-    if (storageKey) {
-      try {
-        const saved = localStorage.getItem(storageKey);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setDocuments(parsed);
-            return;
-          }
-        }
-      } catch (e) {
-        console.warn("Failed to load driver docs from storage", e);
-      }
+    if (isOpen && driverId) {
+      dispatch(getDriverDetails({ driver_id: driverId }));
     }
+  }, [isOpen, driverId, dispatch]);
 
-    // Default empty documents
-    setDocuments(
-      DRIVER_DOC_CONFIGS.map((cfg) => ({
-        key: cfg.key,
-        title: cfg.title,
-        subType: cfg.subType,
-        docNumber: "",
+  // Sync documents from backend driverDetailsList
+  useEffect(() => {
+    const list = Array.isArray(driverDetailsList) ? driverDetailsList : [];
+    const licenceDoc = list.find((d) => d.doc_type === "L");
+    const aadhaarDoc = list.find((d) => d.doc_type === "A");
+
+    setDocuments([
+      {
+        key: "driving_licence",
+        title: "Driving Licence",
+        subType: "Commercial / Transport Driving Licence",
+        icon: "licence",
+        id: licenceDoc?.id || null,
+        expiryDate: licenceDoc?.exp_date ? String(licenceDoc.exp_date).slice(0, 10) : "",
+        doc_url: licenceDoc?.doc_url || null,
+        fileUrl: getFullDocUrl(licenceDoc?.doc_url),
+        fileName: licenceDoc?.doc_url ? licenceDoc.doc_url.replace(/^.*[/\\]/, "") : "",
+        isUploaded: !!licenceDoc?.doc_url,
+        status: licenceDoc?.status,
+        raw: licenceDoc || null,
+      },
+      {
+        key: "aadhaar_card",
+        title: "Aadhaar Card",
+        subType: "Government UIDAI National Identity Card",
+        icon: "aadhaar",
+        id: aadhaarDoc?.id || null,
         expiryDate: "",
-        fileUrl: null,
-        fileName: "",
-        isUploaded: false,
-      }))
-    );
-  }, [storageKey, isOpen]);
-
-  // Save documents to localStorage whenever they change
-  const saveDocsToStorage = (updatedDocs) => {
-    setDocuments(updatedDocs);
-    if (storageKey) {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(updatedDocs));
-      } catch (e) {
-        console.warn("Failed to save driver docs to storage", e);
-      }
-    }
-  };
+        doc_url: aadhaarDoc?.doc_url || null,
+        fileUrl: getFullDocUrl(aadhaarDoc?.doc_url),
+        fileName: aadhaarDoc?.doc_url ? aadhaarDoc.doc_url.replace(/^.*[/\\]/, "") : "",
+        isUploaded: !!aadhaarDoc?.doc_url,
+        status: aadhaarDoc?.status,
+        raw: aadhaarDoc || null,
+      },
+    ]);
+  }, [driverDetailsList, driverId]);
 
   if (!driver) return null;
 
@@ -145,14 +167,13 @@ const DriverDetailsModal = ({
       .toUpperCase() || "D";
 
   // Completed count (uploaded documents)
-  const completedCount = documents.filter((d) => d.isUploaded || d.fileUrl || d.docNumber).length;
+  const completedCount = documents.filter((d) => d.isUploaded || d.fileUrl).length;
 
   // Open Add / Edit modal
   const handleOpenDocModal = (doc) => {
     setFormData({
       key: doc.key,
       title: doc.title,
-      docNumber: doc.docNumber || "",
       expiryDate: doc.expiryDate || "",
       file: null,
       fileName: doc.fileName || "",
@@ -161,27 +182,56 @@ const DriverDetailsModal = ({
     setEditingDoc(doc);
   };
 
-  // Handle Save Document
-  const handleSaveDocument = (e) => {
+  // Handle Save Document (Calls real API via Redux: saveDriverDetails)
+  const handleSaveDocument = async (e) => {
     e.preventDefault();
+    if (!driverId) {
+      toast.error("Driver ID missing");
+      return;
+    }
 
-    const updated = documents.map((d) => {
-      if (d.key === formData.key) {
-        return {
-          ...d,
-          docNumber: formData.docNumber.trim(),
-          expiryDate: formData.expiryDate,
-          fileName: formData.fileName || d.fileName,
-          fileUrl: formData.fileUrl || d.fileUrl,
-          isUploaded: true,
-        };
-      }
-      return d;
-    });
+    const isLicence = formData.key === "driving_licence";
+    const docType = isLicence ? "L" : "A";
 
-    saveDocsToStorage(updated);
-    toast.success(`"${formData.title}" saved successfully!`);
-    setEditingDoc(null);
+    if (isLicence && !formData.expiryDate) {
+      toast.error("Please enter validity / expiry date for Driving Licence.");
+      return;
+    }
+
+    if (!formData.file && !editingDoc?.isUploaded) {
+      toast.error("Please select a document file to upload.");
+      return;
+    }
+
+    setSavingDoc(true);
+    const payload = new FormData();
+    payload.append("driver_id", driverId);
+    payload.append("doc_type", docType);
+    if (formData.expiryDate) {
+      payload.append("exp_date", formData.expiryDate);
+    }
+    payload.append("status", 1);
+    if (formData.file) {
+      payload.append("file", formData.file);
+      payload.append("doc_url", formData.file);
+      payload.append("document", formData.file);
+    }
+    if (editingDoc?.id) {
+      payload.append("id", editingDoc.id);
+    }
+
+    try {
+      await dispatch(saveDriverDetails(payload)).unwrap();
+      toast.success(`"${formData.title}" uploaded successfully!`);
+      setEditingDoc(null);
+      dispatch(getDriverDetails({ driver_id: driverId }));
+    } catch (err) {
+      console.error("Save document error:", err);
+      const msg = typeof err === "string" ? err : err?.message || "Failed to upload document";
+      toast.error(msg);
+    } finally {
+      setSavingDoc(false);
+    }
   };
 
   // Handle File Input Selection
@@ -189,25 +239,19 @@ const DriverDetailsModal = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      setFormData((prev) => ({
-        ...prev,
-        file: file,
-        fileName: file.name,
-        fileUrl: reader.result,
-      }));
-    };
-    reader.readAsDataURL(file);
+    setFormData((prev) => ({
+      ...prev,
+      file: file,
+      fileName: file.name,
+      fileUrl: URL.createObjectURL(file),
+    }));
   };
 
-  // Handle Remove Document
-  const handleRemoveDoc = (docKey, docTitle) => {
+  // Handle Remove Document (Calls real API: deleteDriverDetails)
+  const handleRemoveDoc = async (docKey, docTitle) => {
     const targetDoc = documents.find((d) => d.key === docKey);
-    const hasData = targetDoc && (targetDoc.isUploaded || targetDoc.fileUrl || targetDoc.docNumber);
-
-    if (!hasData) {
-      toast.info(`No "${docTitle}" record to delete.`);
+    if (!targetDoc?.id) {
+      toast.info(`No uploaded "${docTitle}" record to delete.`);
       return;
     }
 
@@ -215,22 +259,15 @@ const DriverDetailsModal = ({
       return;
     }
 
-    const updated = documents.map((d) => {
-      if (d.key === docKey) {
-        return {
-          ...d,
-          docNumber: "",
-          expiryDate: "",
-          fileUrl: null,
-          fileName: "",
-          isUploaded: false,
-        };
-      }
-      return d;
-    });
-
-    saveDocsToStorage(updated);
-    toast.success(`"${docTitle}" deleted successfully.`);
+    try {
+      await dispatch(deleteDriverDetails({ id: targetDoc.id, driver_id: driverId })).unwrap();
+      toast.success(`"${docTitle}" deleted successfully.`);
+      dispatch(getDriverDetails({ driver_id: driverId }));
+    } catch (err) {
+      console.error("Delete document error:", err);
+      const msg = typeof err === "string" ? err : err?.message || "Failed to delete document";
+      toast.error(msg);
+    }
   };
 
   // Render Status Badge
@@ -379,7 +416,7 @@ const DriverDetailsModal = ({
                   <tr className="bg-gray-100/70 border-b border-gray-200 text-gray-600 text-[11px] font-bold uppercase tracking-wider">
                     <th className="py-2.5 px-3.5 whitespace-nowrap">Document Name</th>
                     <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Document</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">Doc Number / Expiry</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Expiry Date</th>
                     <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Status</th>
                     <th className="py-2.5 px-3.5 text-center whitespace-nowrap">Actions</th>
                   </tr>
@@ -429,24 +466,19 @@ const DriverDetailsModal = ({
                           )}
                         </td>
 
-                        {/* 3. Doc Number / Expiry Date */}
+                        {/* 3. Expiry Date */}
                         <td className="py-3 px-3 whitespace-nowrap">
-                          <div>
-                            {doc.docNumber ? (
-                              <span className="font-mono font-bold text-gray-800 block text-xs">
-                                {doc.docNumber}
-                              </span>
-                            ) : null}
-                            {doc.expiryDate ? (
-                              <span className="text-[11px] text-gray-500 block">
-                                Exp: {doc.expiryDate}
+                          {doc.key === "driving_licence" ? (
+                            doc.expiryDate ? (
+                              <span className="text-xs font-semibold text-gray-700 block">
+                                {doc.expiryDate}
                               </span>
                             ) : (
-                              !doc.docNumber && (
-                                <span className="text-gray-400 font-medium">—</span>
-                              )
-                            )}
-                          </div>
+                              <span className="text-gray-400 text-xs">—</span>
+                            )
+                          ) : (
+                            <span className="text-gray-400 text-xs italic">N/A (Lifetime)</span>
+                          )}
                         </td>
 
                         {/* 4. Status Badge */}
@@ -535,59 +567,34 @@ const DriverDetailsModal = ({
             </Modal.Header>
 
             <Modal.Body className="p-5 space-y-4">
-              {/* Document Number */}
-              <div>
-                <div className="mb-1 block">
-                  <Label
-                    htmlFor="docNumber"
-                    value={`${formData.title} Number`}
-                    className="text-xs font-semibold text-gray-700"
-                  />
-                </div>
-                <TextInput
-                  id="docNumber"
-                  type="text"
-                  placeholder={
-                    formData.key === "driving_licence"
-                      ? "e.g. WB-02-2024-0012345"
-                      : "e.g. 4589 1234 5678"
-                  }
-                  value={formData.docNumber}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, docNumber: e.target.value }))
-                  }
-                />
-              </div>
-
-              {/* Expiry Date (primarily for Driving Licence) */}
-              <div>
-                <div className="mb-1 block">
-                  <Label
-                    htmlFor="expiryDate"
-                    value={
-                      formData.key === "driving_licence"
-                        ? "Validity / Expiry Date *"
-                        : "Expiry Date (Optional)"
+              {/* Expiry Date (Only for Driving Licence) */}
+              {formData.key === "driving_licence" && (
+                <div>
+                  <div className="mb-1 block">
+                    <Label
+                      htmlFor="expiryDate"
+                      value="Validity / Expiry Date *"
+                      className="text-xs font-semibold text-gray-700"
+                    />
+                  </div>
+                  <TextInput
+                    id="expiryDate"
+                    type="date"
+                    required
+                    value={formData.expiryDate}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, expiryDate: e.target.value }))
                     }
-                    className="text-xs font-semibold text-gray-700"
                   />
                 </div>
-                <TextInput
-                  id="expiryDate"
-                  type="date"
-                  value={formData.expiryDate}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, expiryDate: e.target.value }))
-                  }
-                />
-              </div>
+              )}
 
               {/* File Upload */}
               <div>
                 <div className="mb-1 block">
                   <Label
                     htmlFor="docFile"
-                    value="Select Document File (Image or PDF)"
+                    value={`Select ${formData.title} File (Image or PDF) *`}
                     className="text-xs font-semibold text-gray-700"
                   />
                 </div>
@@ -618,9 +625,10 @@ const DriverDetailsModal = ({
               <Button
                 type="submit"
                 size="sm"
+                disabled={savingDoc}
                 className="bg-[#bf0300] hover:bg-[#a01618] text-white font-semibold cursor-pointer"
               >
-                Save Document
+                {savingDoc ? "Saving..." : "Save Document"}
               </Button>
             </Modal.Footer>
           </form>
@@ -637,30 +645,36 @@ const DriverDetailsModal = ({
               <span className="font-bold text-gray-800 text-sm">
                 Document Preview: {viewingDoc.title}
               </span>
-              {viewingDoc.docNumber && (
-                <span className="text-xs text-gray-500 font-mono">
-                  ({viewingDoc.docNumber})
-                </span>
-              )}
             </div>
           </Modal.Header>
 
           <Modal.Body className="p-4 flex flex-col items-center justify-center min-h-[300px]">
             {viewingDoc.fileUrl ? (
-              viewingDoc.fileUrl.startsWith("data:application/pdf") ? (
+              (viewingDoc.fileUrl.toLowerCase().endsWith(".pdf") || viewingDoc.fileUrl.startsWith("data:application/pdf")) ? (
                 <div className="text-center p-6 space-y-3">
                   <BsFileEarmarkPdf className="text-6xl text-red-500 mx-auto" />
                   <p className="text-xs font-semibold text-gray-700">
                     {viewingDoc.fileName || "PDF Document"}
                   </p>
-                  <a
-                    href={viewingDoc.fileUrl}
-                    download={viewingDoc.fileName || `${viewingDoc.key}.pdf`}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#536EFF] hover:bg-[#4359d9] text-white text-xs font-semibold rounded-lg shadow-sm"
-                  >
-                    <BsDownload />
-                    Download PDF
-                  </a>
+                  <div className="flex items-center justify-center gap-3">
+                    <a
+                      href={viewingDoc.fileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#536EFF] hover:bg-[#4359d9] text-white text-xs font-semibold rounded-lg shadow-sm"
+                    >
+                      <BsEye />
+                      Open PDF in New Tab
+                    </a>
+                    <a
+                      href={viewingDoc.fileUrl}
+                      download={viewingDoc.fileName || `${viewingDoc.key}.pdf`}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-gray-700 hover:bg-gray-800 text-white text-xs font-semibold rounded-lg shadow-sm"
+                    >
+                      <BsDownload />
+                      Download
+                    </a>
+                  </div>
                 </div>
               ) : (
                 <div className="w-full max-h-[450px] overflow-auto flex items-center justify-center bg-gray-50 rounded-lg p-2 border border-gray-200">

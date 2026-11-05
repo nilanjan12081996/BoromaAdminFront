@@ -58,6 +58,10 @@ const EditVehicleModal = ({ isOpen, onClose, vehicle, onVehicleUpdated }) => {
     { id: 22, value: "royal-cruiser", label: "Royal Cruiser" },
   ]);
 
+  // Dynamic category groups for any extra short_names added in DB (e.g. Sneha, etc.)
+  const [dynamicCategoryGroups, setDynamicCategoryGroups] = useState([]);
+  const [dynamicValues, setDynamicValues] = useState({});
+
   const {
     register,
     handleSubmit,
@@ -78,6 +82,23 @@ const EditVehicleModal = ({ isOpen, onClose, vehicle, onVehicleUpdated }) => {
   });
 
   const selectedTransportType = watch("transport_type");
+
+  const populateDynamicValues = (groups, cats) => {
+    if (!Array.isArray(groups) || !Array.isArray(cats)) return {};
+    const vals = {};
+    groups.forEach((g) => {
+      const gKeyLower = g.key.toLowerCase().trim();
+      const matched = cats.find(
+        (c) =>
+          (c.short_name || "").toLowerCase().trim() === gKeyLower ||
+          g.options.some((opt) => String(opt.id) === String(c.id))
+      );
+      if (matched) {
+        vals[g.key] = String(matched.id);
+      }
+    });
+    return vals;
+  };
 
   const latestVehicleRef = React.useRef(vehicle);
   latestVehicleRef.current = vehicle;
@@ -267,6 +288,39 @@ const EditVehicleModal = ({ isOpen, onClose, vehicle, onVehicleUpdated }) => {
         const bModels = mapItems(groups.Bus_Model || groups.bus_model);
         if (bModels.length > 0) setBusModels(bModels);
 
+        // Core fixed keys mapped to top 4 dropdowns
+        const CORE_GROUP_KEYS = [
+          "transport_type",
+          "car_type",
+          "bus_type",
+          "fuel_type",
+          "car_model",
+          "bus_model",
+          "frequency_type",
+        ];
+
+        // Any other short_name in groups will be dynamically rendered as a dropdown!
+        const dynGroups = [];
+        Object.entries(groups).forEach(([key, items]) => {
+          const lowerKey = key.toLowerCase().trim();
+          if (!CORE_GROUP_KEYS.includes(lowerKey) && Array.isArray(items) && items.length > 0) {
+            const label = key
+              .replace(/[-_]/g, " ")
+              .replace(/\b\w/g, (c) => c.toUpperCase());
+
+            dynGroups.push({
+              key,
+              label,
+              options: items.map((i) => ({
+                id: i.id,
+                value: String(i.id),
+                label: i.category_name || i.short_name,
+              })),
+            });
+          }
+        });
+        setDynamicCategoryGroups(dynGroups);
+
         // Re-apply prefill with newly fetched dropdown pools so options match immediately
         if (latestVehicleRef.current) {
           const fresh = extractPrefillValues(latestVehicleRef.current, {
@@ -291,6 +345,10 @@ const EditVehicleModal = ({ isOpen, onClose, vehicle, onVehicleUpdated }) => {
       const initial = extractPrefillValues(vehicle);
       if (initial) {
         reset(initial);
+        const rawCats = Array.isArray(vehicle?.categories)
+          ? vehicle.categories
+          : vehicle.raw?.categories || [];
+        setDynamicValues(populateDynamicValues(dynamicCategoryGroups, rawCats));
       }
 
       // 2. Fetch fresh details from server to ensure all classifications and mapped categories are populated
@@ -305,6 +363,10 @@ const EditVehicleModal = ({ isOpen, onClose, vehicle, onVehicleUpdated }) => {
               latestVehicleRef.current = merged;
               const fresh = extractPrefillValues(merged);
               if (fresh) reset(fresh);
+              const rawCats = Array.isArray(merged?.categories)
+                ? merged.categories
+                : merged.raw?.categories || [];
+              setDynamicValues(populateDynamicValues(dynamicCategoryGroups, rawCats));
             }
           })
           .catch(() => {
@@ -347,11 +409,16 @@ const EditVehicleModal = ({ isOpen, onClose, vehicle, onVehicleUpdated }) => {
       (f) => f.value === data.fuel_type || String(f.id) === String(data.fuel_type)
     );
 
+    const dynamicCatIds = Object.values(dynamicValues)
+      .map(Number)
+      .filter((id) => !isNaN(id) && id > 0);
+
     const allCatIds = [
       selectedTransport?.id,
       selectedType?.id,
       selectedModel?.id,
       selectedFuel?.id,
+      ...dynamicCatIds,
     ].filter((id) => id !== undefined && id !== null && !isNaN(Number(id)));
 
     const primaryCatId = selectedType?.id || selectedTransport?.id || (allCatIds.length > 0 ? allCatIds[0] : null);
@@ -404,6 +471,7 @@ const EditVehicleModal = ({ isOpen, onClose, vehicle, onVehicleUpdated }) => {
 
   const handleClose = () => {
     reset();
+    setDynamicValues({});
     onClose();
   };
 
@@ -628,7 +696,37 @@ const EditVehicleModal = ({ isOpen, onClose, vehicle, onVehicleUpdated }) => {
               </Select>
             </div>
 
-            {/* 5. Vehicle Number */}
+            {/* Dynamic Dropdowns for any extra short_name categories in DB (e.g. Sneha) */}
+            {dynamicCategoryGroups.map((group, idx) => (
+              <div key={group.key}>
+                <div className="mb-1.5 block">
+                  <Label
+                    htmlFor={`dynamic_${group.key}`}
+                    value={`${5 + idx}. ${group.label}`}
+                    className="text-xs font-semibold text-gray-700"
+                  />
+                </div>
+                <Select
+                  id={`dynamic_${group.key}`}
+                  value={dynamicValues[group.key] || ""}
+                  onChange={(e) =>
+                    setDynamicValues((prev) => ({
+                      ...prev,
+                      [group.key]: e.target.value,
+                    }))
+                  }
+                >
+                  <option value="">Select {group.label}</option>
+                  {group.options.map((opt) => (
+                    <option key={opt.id} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ))}
+
+            {/* Vehicle Number */}
             <div>
               <div className="mb-1.5 block">
                 <Label

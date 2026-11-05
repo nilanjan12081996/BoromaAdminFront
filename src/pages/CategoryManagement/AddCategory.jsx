@@ -5,6 +5,7 @@ import { useDispatch } from "react-redux";
 import { addCategory, getCategory } from "../../Reducer/CategorySlice";
 import { toast } from "react-toastify";
 import { CgAdd } from "react-icons/cg";
+import nodeApi from "../../store/nodeApi";
 
 export const KEY_NAME_OPTIONS = [
   "transport_type",
@@ -17,11 +18,16 @@ export const KEY_NAME_OPTIONS = [
 
 const AddCategory = ({ isOpen, onClose, onCategoryAdded }) => {
   const [submitting, setSubmitting] = useState(false);
+  const [availableKeys, setAvailableKeys] = useState(KEY_NAME_OPTIONS);
+  const [isCustomKey, setIsCustomKey] = useState(false);
+  const [customKeyText, setCustomKeyText] = useState("");
   const dispatch = useDispatch();
 
   const {
     register,
     handleSubmit,
+    setValue,
+    watch,
     reset,
     formState: { errors },
   } = useForm({
@@ -32,11 +38,33 @@ const AddCategory = ({ isOpen, onClose, onCategoryAdded }) => {
     },
   });
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    setIsCustomKey(false);
+    setCustomKeyText("");
+    nodeApi
+      .get("/category/allowed-short-names")
+      .then((res) => {
+        if (Array.isArray(res?.data?.data)) {
+          const merged = Array.from(new Set([...KEY_NAME_OPTIONS, ...res.data.data]));
+          setAvailableKeys(merged);
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
+
   const onSubmit = async (data) => {
     setSubmitting(true);
+    const finalShortName = isCustomKey ? customKeyText.trim() : (data.short_name || "").trim();
+    if (!finalShortName) {
+      toast.error("Key Name is required");
+      setSubmitting(false);
+      return;
+    }
+
     const newCategoryPayload = {
       category_name: data.category_name.trim(),
-      short_name: data.short_name.trim(),
+      short_name: finalShortName,
       status: parseInt(data.status, 10),
     };
 
@@ -115,28 +143,51 @@ const AddCategory = ({ isOpen, onClose, onCategoryAdded }) => {
 
             {/* 2. Key Name */}
             <div>
-              <div className="mb-1.5 block">
+              <div className="mb-1.5 flex items-center justify-between">
                 <Label
                   htmlFor="short_name"
                   value="Key Name *"
                   className="font-medium text-gray-700"
                 />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCustomKey(!isCustomKey);
+                    if (!isCustomKey) {
+                      setValue("short_name", "");
+                    }
+                  }}
+                  className="text-xs text-blue-600 hover:underline cursor-pointer font-medium"
+                >
+                  {isCustomKey ? "← Select from list" : "+ Enter new key name"}
+                </button>
               </div>
-              <Select
-                id="short_name"
-                {...register("short_name", {
-                  required: "Key Name is required",
-                })}
-                color={errors.short_name ? "failure" : undefined}
-                helperText={errors.short_name?.message}
-              >
-                <option value="">Select Key Name</option>
-                {KEY_NAME_OPTIONS.map((key) => (
-                  <option key={key} value={key}>
-                    {key}
-                  </option>
-                ))}
-              </Select>
+              {isCustomKey ? (
+                <TextInput
+                  id="custom_short_name"
+                  type="text"
+                  placeholder="e.g. Sneha, Transmission, Permit_Type"
+                  value={customKeyText}
+                  onChange={(e) => setCustomKeyText(e.target.value)}
+                  required
+                />
+              ) : (
+                <Select
+                  id="short_name"
+                  {...register("short_name", {
+                    required: !isCustomKey ? "Key Name is required" : false,
+                  })}
+                  color={errors.short_name ? "failure" : undefined}
+                  helperText={errors.short_name?.message}
+                >
+                  <option value="">Select Key Name</option>
+                  {availableKeys.map((key) => (
+                    <option key={key} value={key}>
+                      {key}
+                    </option>
+                  ))}
+                </Select>
+              )}
             </div>
 
             {/* 3. Status */}

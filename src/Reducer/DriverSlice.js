@@ -146,9 +146,168 @@ export const deleteDriver = createAsyncThunk(
   }
 );
 
+/**
+ * =========================================================================
+ * DRIVER COMPLIANCE DETAILS THUNKS (/api/driver-details)
+ * Endpoints:
+ * - router.post(["/save", "/save/:id"], uploadDoc, driverDetailsController.saveDriverDetails);
+ * - router.get(["/get", "/get/:id"], driverDetailsController.getDriverDetails);
+ * - router.delete("/delete/:id", driverDetailsController.deleteDriverDetails);
+ * - router.patch("/:id/toggle-status", driverDetailsController.toggleDriverDetailsStatus);
+ * =========================================================================
+ */
+
+// 7. GET DRIVER DETAILS (?driver_id=...&doc_type=...)
+export const getDriverDetails = createAsyncThunk(
+  "driver/getDriverDetails",
+  async (params = {}, { rejectWithValue }) => {
+    try {
+      const queryParams = new URLSearchParams();
+      if (params.driver_id) queryParams.append("driver_id", params.driver_id);
+      if (params.doc_type) queryParams.append("doc_type", params.doc_type);
+      if (params.status !== undefined && params.status !== "" && params.status !== "all") {
+        queryParams.append("status", params.status);
+      }
+
+      const queryString = queryParams.toString();
+      const url = params.id
+        ? `/driver-details/get/${params.id}`
+        : queryString
+        ? `/driver-details/get?${queryString}`
+        : "/driver-details/get";
+
+      const response = await nodeApi.get(url);
+      if (response?.status === 200 || response?.data?.success) {
+        return {
+          driver_id: params.driver_id,
+          data: response?.data?.data || [],
+        };
+      } else {
+        return rejectWithValue(response?.data);
+      }
+    } catch (error) {
+      return rejectWithValue(
+        error?.response?.data || { message: error?.message || "Failed to fetch driver details" }
+      );
+    }
+  }
+);
+
+// 8. SAVE / UPLOAD DRIVER DETAILS (Form-Data with doc_url/file, driver_id, doc_type, exp_date)
+export const saveDriverDetails = createAsyncThunk(
+  "driver/saveDriverDetails",
+  async (payload, { rejectWithValue, dispatch }) => {
+    try {
+      const isFormData = payload instanceof FormData;
+      const id = isFormData ? payload.get("id") : payload?.id;
+      const driver_id = isFormData ? payload.get("driver_id") : payload?.driver_id;
+
+      const endpoint = id ? `/driver-details/save/${id}` : "/driver-details/save";
+      const response = await nodeApi.post(endpoint, payload);
+
+      if (
+        response?.status === 200 ||
+        response?.status === 201 ||
+        response?.data?.success
+      ) {
+        if (driver_id) {
+          dispatch(getDriverDetails({ driver_id }));
+        }
+        return response?.data;
+      } else {
+        return rejectWithValue(response?.data);
+      }
+    } catch (error) {
+      return rejectWithValue(
+        error?.response?.data || { message: error?.message || "Failed to save driver details" }
+      );
+    }
+  }
+);
+
+// 9. DEDICATED UPLOAD DRIVING LICENCE THUNK
+export const uploadDriverLicence = createAsyncThunk(
+  "driver/uploadDriverLicence",
+  async ({ driver_id, id, file, exp_date, status = 1 }, { rejectWithValue, dispatch }) => {
+    try {
+      const formData = new FormData();
+      formData.append("driver_id", driver_id);
+      formData.append("doc_type", "L");
+      if (exp_date) formData.append("exp_date", exp_date);
+      formData.append("status", status);
+      if (file) {
+        formData.append("file", file);
+        formData.append("doc_url", file);
+        formData.append("document", file);
+      }
+
+      const endpoint = id ? `/driver-details/save/${id}` : "/driver-details/save";
+      const response = await nodeApi.post(endpoint, formData);
+
+      if (
+        response?.status === 200 ||
+        response?.status === 201 ||
+        response?.data?.success
+      ) {
+        dispatch(getDriverDetails({ driver_id }));
+        return response?.data;
+      } else {
+        return rejectWithValue(response?.data);
+      }
+    } catch (error) {
+      return rejectWithValue(
+        error?.response?.data || { message: error?.message || "Failed to upload driving licence" }
+      );
+    }
+  }
+);
+
+// 10. DELETE DRIVER DETAILS BY ID
+export const deleteDriverDetails = createAsyncThunk(
+  "driver/deleteDriverDetails",
+  async ({ id, driver_id }, { rejectWithValue, dispatch }) => {
+    try {
+      const response = await nodeApi.delete(`/driver-details/delete/${id}`);
+      if (response?.status === 200 || response?.data?.success) {
+        if (driver_id) {
+          dispatch(getDriverDetails({ driver_id }));
+        }
+        return { id, data: response?.data };
+      } else {
+        return rejectWithValue(response?.data);
+      }
+    } catch (error) {
+      return rejectWithValue(
+        error?.response?.data || { message: error?.message || "Failed to delete driver details" }
+      );
+    }
+  }
+);
+
+// 11. TOGGLE DRIVER DETAILS STATUS
+export const toggleDriverDetailsStatus = createAsyncThunk(
+  "driver/toggleDriverDetailsStatus",
+  async (id, { rejectWithValue }) => {
+    try {
+      const response = await nodeApi.patch(`/driver-details/${id}/toggle-status`);
+      if (response?.status === 200 || response?.data?.success) {
+        return { id, data: response?.data };
+      } else {
+        return rejectWithValue(response?.data);
+      }
+    } catch (error) {
+      return rejectWithValue(
+        error?.response?.data || { message: error?.message || "Failed to toggle status" }
+      );
+    }
+  }
+);
+
 const initialState = {
   driverList: [],
   selectedDriver: null,
+  driverDetailsList: [],
+  detailsLoading: false,
   total: 0,
   loading: false,
   actionLoading: false,
@@ -242,6 +401,54 @@ const DriverSlice = createSlice({
       .addCase(deleteDriver.rejected, (state, action) => {
         state.actionLoading = false;
         state.error = action.payload?.message || "Failed to delete driver";
+      })
+
+      // GET DRIVER DETAILS
+      .addCase(getDriverDetails.pending, (state) => {
+        state.detailsLoading = true;
+      })
+      .addCase(getDriverDetails.fulfilled, (state, action) => {
+        state.detailsLoading = false;
+        state.driverDetailsList = Array.isArray(action.payload?.data)
+          ? action.payload.data
+          : action.payload?.data
+          ? [action.payload.data]
+          : [];
+      })
+      .addCase(getDriverDetails.rejected, (state, action) => {
+        state.detailsLoading = false;
+        state.driverDetailsList = [];
+        state.error = action.payload?.message || "Failed to load driver details";
+      })
+
+      // SAVE DRIVER DETAILS
+      .addCase(saveDriverDetails.pending, (state) => {
+        state.actionLoading = true;
+      })
+      .addCase(saveDriverDetails.fulfilled, (state) => {
+        state.actionLoading = false;
+      })
+      .addCase(saveDriverDetails.rejected, (state, action) => {
+        state.actionLoading = false;
+        state.error = action.payload?.message || "Failed to save driver details";
+      })
+
+      // UPLOAD DRIVING LICENCE
+      .addCase(uploadDriverLicence.pending, (state) => {
+        state.actionLoading = true;
+      })
+      .addCase(uploadDriverLicence.fulfilled, (state) => {
+        state.actionLoading = false;
+      })
+      .addCase(uploadDriverLicence.rejected, (state, action) => {
+        state.actionLoading = false;
+      })
+
+      // DELETE DRIVER DETAILS
+      .addCase(deleteDriverDetails.fulfilled, (state, action) => {
+        state.driverDetailsList = state.driverDetailsList.filter(
+          (d) => d.id !== action.payload.id
+        );
       });
   },
 });
