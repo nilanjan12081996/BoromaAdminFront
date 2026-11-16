@@ -87,11 +87,33 @@ export const createDriver = createAsyncThunk(
   }
 );
 
-// 4. UPDATE DRIVER
+// 4. UPDATE DRIVER (Supports JSON body or FormData with file upload)
 export const updateDriver = createAsyncThunk(
   "driver/updateDriver",
-  async ({ id, ...payload }, { rejectWithValue, dispatch }) => {
+  async (arg, { rejectWithValue, dispatch }) => {
     try {
+      let id;
+      let payload;
+
+      if (arg instanceof FormData) {
+        id = arg.get("id");
+        payload = arg;
+      } else if (arg && typeof arg === "object") {
+        id = arg.id;
+        if (arg.formData instanceof FormData) {
+          payload = arg.formData;
+        } else if (arg.data !== undefined) {
+          payload = arg.data;
+        } else {
+          const { id: _, ...rest } = arg;
+          payload = rest;
+        }
+      }
+
+      if (!id) {
+        throw new Error("Driver ID is required for update");
+      }
+
       const response = await nodeApi.put(`/driver/update/${id}`, payload);
       if (response?.status === 200 || response?.data?.success) {
         dispatch(getAllDrivers());
@@ -102,6 +124,39 @@ export const updateDriver = createAsyncThunk(
     } catch (error) {
       return rejectWithValue(
         error?.response?.data || { message: error?.message || "Failed to update driver" }
+      );
+    }
+  }
+);
+
+// 4.1 DEDICATED UPDATE / DELETE DRIVER PROFILE PHOTO
+export const updateDriverPhoto = createAsyncThunk(
+  "driver/updateDriverPhoto",
+  async ({ id, file }, { rejectWithValue, dispatch }) => {
+    try {
+      if (!id) throw new Error("Driver ID missing");
+
+      const formData = new FormData();
+      if (file) {
+        // Backend accepts field name: profile_img, image, or file
+        formData.append("profile_img", file);
+        formData.append("image", file);
+        formData.append("file", file);
+      } else {
+        // Clearing photo: send empty string in body so backend unlinks & clears
+        formData.append("profile_img", "");
+      }
+
+      const response = await nodeApi.put(`/driver/update/${id}`, formData);
+      if (response?.status === 200 || response?.data?.success) {
+        dispatch(getAllDrivers());
+        return response?.data;
+      } else {
+        return rejectWithValue(response?.data);
+      }
+    } catch (error) {
+      return rejectWithValue(
+        error?.response?.data || { message: error?.message || "Failed to update driver photo" }
       );
     }
   }
@@ -377,6 +432,25 @@ const DriverSlice = createSlice({
       .addCase(updateDriver.rejected, (state, action) => {
         state.actionLoading = false;
         state.error = action.payload?.message || "Failed to update driver";
+      })
+
+      // UPDATE DRIVER PHOTO
+      .addCase(updateDriverPhoto.pending, (state) => {
+        state.actionLoading = true;
+      })
+      .addCase(updateDriverPhoto.fulfilled, (state, action) => {
+        state.actionLoading = false;
+        const updated = action.payload?.data;
+        if (updated?.id) {
+          const idx = state.driverList.findIndex((d) => d.id === updated.id);
+          if (idx !== -1) {
+            state.driverList[idx] = { ...state.driverList[idx], ...updated };
+          }
+        }
+      })
+      .addCase(updateDriverPhoto.rejected, (state, action) => {
+        state.actionLoading = false;
+        state.error = action.payload?.message || "Failed to update driver photo";
       })
 
       // TOGGLE STATUS

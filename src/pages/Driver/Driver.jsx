@@ -11,6 +11,7 @@ import {
   MdViewModule,
   MdViewList,
   MdRefresh,
+  MdPhotoCamera,
 } from "react-icons/md";
 import { CgAdd } from "react-icons/cg";
 import { BsEye } from "react-icons/bs";
@@ -33,6 +34,8 @@ import EditDriverModal from "./EditDriverModal";
 import DeleteDriverModal from "./DeleteDriverModal";
 import DriverDetailsModal from "./DriverDetailsModal";
 import StatusToggleRendererDriver from "./StatusToggleRendererDriver";
+import DriverPhotoModal from "./DriverPhotoModal";
+import { getDriverPhoto } from "./driverPhotoHelper";
 
 const Driver = () => {
   const dispatch = useDispatch();
@@ -64,6 +67,22 @@ const Driver = () => {
   // Selected driver for view/edit/delete
   const [selectedDriver, setSelectedDriver] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+
+  // Driver Profile Photo Modal state
+  const [openPhotoModal, setOpenPhotoModal] = useState(false);
+  const [photoDriver, setPhotoDriver] = useState(null);
+  const [photoVersion, setPhotoVersion] = useState(0);
+
+  // Listen to photo storage events so UI updates instantly
+  useEffect(() => {
+    const handlePhotoChange = () => setPhotoVersion((v) => v + 1);
+    window.addEventListener("boroma_driver_photo_updated", handlePhotoChange);
+    window.addEventListener("boroma_driver_photo_deleted", handlePhotoChange);
+    return () => {
+      window.removeEventListener("boroma_driver_photo_updated", handlePhotoChange);
+      window.removeEventListener("boroma_driver_photo_deleted", handlePhotoChange);
+    };
+  }, []);
 
   /**
    * 1. Initial Data Fetch
@@ -237,13 +256,15 @@ const Driver = () => {
         cellRenderer: (params) => {
           const item = params?.data?.raw || params?.data;
           const name = item?.driver_name || item?.name || "—";
-          const initials = name
-            .split(" ")
-            .map((w) => w[0])
-            .filter(Boolean)
-            .slice(0, 2)
-            .join("")
-            .toUpperCase() || "D";
+          const initials =
+            name
+              .split(" ")
+              .map((w) => w[0])
+              .filter(Boolean)
+              .slice(0, 2)
+              .join("")
+              .toUpperCase() || "D";
+          const photo = getDriverPhoto(item);
 
           return (
             <div
@@ -251,11 +272,37 @@ const Driver = () => {
               onClick={() => handleOpenDetails(item)}
               title="Click to view driver details"
             >
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
-                {initials}
-              </div>
+              {photo ? (
+                <div
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPhotoDriver(item);
+                    setOpenPhotoModal(true);
+                  }}
+                  title="Click to view/change/delete driver photo"
+                  className="w-11 h-11 rounded-full overflow-hidden border border-gray-200 shrink-0 shadow-2xs hover:ring-2 hover:ring-[#536EFF] transition cursor-pointer"
+                >
+                  <img
+                    src={photo}
+                    alt={name}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ) : (
+                <div
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPhotoDriver(item);
+                    setOpenPhotoModal(true);
+                  }}
+                  title="Click to upload driver photo"
+                  className="w-11 h-11 rounded-full bg-gradient-to-br from-[#800a08] to-[#c7110e] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs hover:ring-2 hover:ring-red-400 transition cursor-pointer"
+                >
+                  {initials}
+                </div>
+              )}
               <div className="flex flex-col justify-center">
-                <span className="font-bold text-gray-800 text-sm hover:text-[#536EFF] transition-colors leading-tight">
+                <span className="font-bold text-gray-800 text-sm hover:text-[#bf0300] transition-colors leading-tight">
                   {name}
                 </span>
               </div>
@@ -345,7 +392,7 @@ const Driver = () => {
                 title="View Driver Details & Documents"
                 className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md border border-[#0284c7] text-[#0284c7] bg-white hover:bg-[#0284c7] hover:text-white transition-colors duration-150 cursor-pointer shadow-xs shrink-0"
               >
-                <BsEye className="text-base" />
+                <BsEye className="text-[17px]" />
                 View
               </button>
 
@@ -381,7 +428,7 @@ const Driver = () => {
         },
       },
     ],
-    [handleOpenDetails, handleOpenEdit, handleOpenDelete]
+    [handleOpenDetails, handleOpenEdit, handleOpenDelete, photoVersion]
   );
 
   // Table row data
@@ -547,21 +594,23 @@ const Driver = () => {
                       .slice(0, 2)
                       .join("")
                       .toUpperCase() || "D";
+                    const driverPhoto = getDriverPhoto(d);
 
                     return (
                       <div
                         key={d.id}
-                        className="group bg-white rounded-2xl border border-gray-200/90 shadow-sm hover:shadow-xl hover:border-indigo-200 transition-all duration-200 flex flex-col overflow-hidden"
+                        className="group bg-white rounded-2xl border border-gray-200/90 shadow-sm hover:shadow-xl hover:border-red-200 transition-all duration-200 flex flex-col overflow-hidden"
                       >
-                        {/* Card Top: Gradient Banner & Avatar */}
-                        <div className="relative h-28 w-full bg-gradient-to-r from-slate-800 via-indigo-900 to-slate-900 p-4 flex flex-col justify-between overflow-hidden">
-                          {/* Decorative circle */}
-                          <div className="absolute -right-6 -bottom-6 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
+                        {/* Card Top: Boroma Theme Brand Gradient Banner & Avatar */}
+                        <div className="relative h-36 w-full bg-gradient-to-r from-[#4f0605] via-[#780a08] to-[#9e100d] p-4 flex flex-col justify-between overflow-hidden">
+                          {/* Decorative subtle circles matching brand */}
+                          <div className="absolute -right-6 -bottom-6 w-28 h-28 rounded-full bg-white/10 pointer-events-none" />
+                          <div className="absolute right-12 -top-6 w-20 h-20 rounded-full bg-white/5 pointer-events-none" />
 
-                          {/* Top row: Status toggle switch on right (ID removed per request) */}
+                          {/* Top row: Status toggle switch on right */}
                           <div className="flex items-center justify-end z-10">
                             {/* Status switch */}
-                            <div className="bg-white/95 px-2 py-0.5 rounded-full shadow-sm backdrop-blur-xs flex items-center gap-1.5 border border-gray-100">
+                            <div className="bg-white/95 px-2.5 py-0.5 rounded-full shadow-sm backdrop-blur-xs flex items-center gap-1.5 border border-gray-100">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -589,10 +638,51 @@ const Driver = () => {
                             </div>
                           </div>
 
-                          {/* Avatar positioned over the bottom edge */}
-                          <div className="flex items-center gap-3 z-10 translate-y-2">
-                            <div className="w-14 h-14 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 border-2 border-white shadow-md flex items-center justify-center text-white font-bold text-base shrink-0">
-                              {initials}
+                          {/* Avatar positioned over the bottom edge - Clickable to Upload / Edit / Delete Profile Photo */}
+                          <div className="flex items-center gap-3 z-10">
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPhotoDriver(d);
+                                setOpenPhotoModal(true);
+                              }}
+                              title={
+                                driverPhoto
+                                  ? "Click to view, change, or remove driver photo"
+                                  : "Click to upload driver profile photo"
+                              }
+                              className="group/avatar relative w-20 h-20 cursor-pointer shrink-0"
+                            >
+                              {/* Avatar Circle (Image or Initials - Clean, no text overlay) */}
+                              <div className="w-20 h-20 rounded-full border-2 border-white shadow-md overflow-hidden bg-gradient-to-br from-[#800a08] to-[#c7110e] flex items-center justify-center text-white font-bold text-xl relative">
+                                {driverPhoto ? (
+                                  <img
+                                    src={driverPhoto}
+                                    alt={driverName}
+                                    className="w-full h-full object-cover transition-transform duration-200 group-hover/avatar:scale-105"
+                                  />
+                                ) : (
+                                  <span>{initials}</span>
+                                )}
+                              </div>
+
+                              {/* Prominent Camera Badge (Click to open photo upload/edit/delete modal) */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPhotoDriver(d);
+                                  setOpenPhotoModal(true);
+                                }}
+                                className={`absolute bottom-0 right-0 w-7 h-7 rounded-full flex items-center justify-center shadow-md border-2 border-white transition-all duration-200 z-20 cursor-pointer ${
+                                  driverPhoto
+                                    ? "bg-white text-[#bf0300] hover:bg-[#bf0300] hover:text-white"
+                                    : "bg-white text-gray-800 hover:bg-[#bf0300] hover:text-white"
+                                }`}
+                                title={driverPhoto ? "Change profile photo" : "Upload profile photo"}
+                              >
+                                <MdPhotoCamera className="text-sm" />
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -646,17 +736,17 @@ const Driver = () => {
                             </div>
                           </div>
 
-                          {/* Card Action Buttons: View, Edit, Delete */}
+                          {/* Card Action Buttons: View, Edit, Delete (Vertical tile layout with prominent icons) */}
                           <div className="pt-4 mt-3 border-t border-gray-100 grid grid-cols-3 gap-2">
                             {/* View button */}
                             <button
                               type="button"
                               onClick={() => handleOpenDetails(d)}
                               title="View Driver Details & Compliance Documents"
-                              className="flex items-center justify-center py-2 px-1 rounded-lg border border-sky-200 bg-sky-50/50 text-sky-700 hover:bg-sky-600 hover:text-white hover:border-sky-600 transition-all cursor-pointer text-xs font-semibold gap-1 shadow-2xs"
+                              className="flex flex-col items-center justify-center py-2.5 px-1 rounded-xl border border-sky-200 bg-sky-50/40 text-[#0284c7] hover:bg-[#0284c7] hover:text-white hover:border-[#0284c7] transition-all cursor-pointer shadow-2xs gap-1 group/btn"
                             >
-                              <BsEye className="text-sm" />
-                              <span>View</span>
+                              <BsEye className="text-xl shrink-0 group-hover/btn:scale-110 transition-transform" />
+                              <span className="text-xs font-bold leading-tight">View</span>
                             </button>
 
                             {/* Edit button */}
@@ -664,10 +754,10 @@ const Driver = () => {
                               type="button"
                               onClick={() => handleOpenEdit(d)}
                               title="Edit Driver"
-                              className="flex items-center justify-center py-2 px-1 rounded-lg border border-indigo-200 bg-indigo-50/50 text-[#536EFF] hover:bg-[#536EFF] hover:text-white hover:border-[#536EFF] transition-all cursor-pointer text-xs font-semibold gap-1 shadow-2xs"
+                              className="flex flex-col items-center justify-center py-2.5 px-1 rounded-xl border border-indigo-200 bg-indigo-50/40 text-[#536EFF] hover:bg-[#536EFF] hover:text-white hover:border-[#536EFF] transition-all cursor-pointer shadow-2xs gap-1 group/btn"
                             >
-                              <BiSolidMessageSquareEdit className="text-sm" />
-                              <span>Edit</span>
+                              <BiSolidMessageSquareEdit className="text-xl shrink-0 group-hover/btn:scale-110 transition-transform" />
+                              <span className="text-xs font-bold leading-tight">Edit</span>
                             </button>
 
                             {/* Delete button */}
@@ -675,10 +765,10 @@ const Driver = () => {
                               type="button"
                               onClick={() => handleOpenDelete(d)}
                               title="Delete Driver"
-                              className="flex items-center justify-center py-2 px-1 rounded-lg border border-red-200 bg-red-50/50 text-[#bf0300] hover:bg-[#bf0300] hover:text-white hover:border-[#bf0300] transition-all cursor-pointer text-xs font-semibold gap-1 shadow-2xs"
+                              className="flex flex-col items-center justify-center py-2.5 px-1 rounded-xl border border-red-200 bg-red-50/40 text-[#bf0300] hover:bg-[#bf0300] hover:text-white hover:border-[#bf0300] transition-all cursor-pointer shadow-2xs gap-1 group/btn"
                             >
-                              <MdDelete className="text-sm" />
-                              <span>Delete</span>
+                              <MdDelete className="text-xl shrink-0 group-hover/btn:scale-110 transition-transform" />
+                              <span className="text-xs font-bold leading-tight">Delete</span>
                             </button>
                           </div>
                         </div>
@@ -788,6 +878,24 @@ const Driver = () => {
         onOpenDelete={(d) => {
           setSelectedDriver(d);
           setOpenDeleteModal(true);
+        }}
+      />
+
+      {/* Driver Profile Photo Modal (Add / Edit / Delete) */}
+      <DriverPhotoModal
+        isOpen={openPhotoModal}
+        onClose={() => {
+          setOpenPhotoModal(false);
+          setPhotoDriver(null);
+        }}
+        driver={photoDriver}
+        onPhotoUpdated={() => {
+          setPhotoVersion((v) => v + 1);
+          dispatch(getAllDrivers());
+        }}
+        onPhotoDeleted={() => {
+          setPhotoVersion((v) => v + 1);
+          dispatch(getAllDrivers());
         }}
       />
     </div>

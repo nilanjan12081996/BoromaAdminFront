@@ -35,7 +35,9 @@ import VehicleSlice from '../Reducer/VehicleSlice'
 import SidebarSlice from '../Reducer/SidebarSlice'
 import VehicleInfoSlice from '../Reducer/VehicleInfoSlice'
 import CompanySlice from '../Reducer/CompanySlice'
+import CompanyOperatorSlice from '../Reducer/CompanyOperatorSlice'
 import DriverSlice from '../Reducer/DriverSlice'
+import BookingSlice from '../Reducer/BookingSlice'
 
 const store = configureStore({
   reducer: {
@@ -75,7 +77,9 @@ const store = configureStore({
     vehicleInfo: VehicleInfoSlice,
     sidebar:SidebarSlice,
     company: CompanySlice,
+    companyOperator: CompanyOperatorSlice,
     driver: DriverSlice,
+    booking: BookingSlice,
   },
   devTools: import.meta.env.DEV,
 });

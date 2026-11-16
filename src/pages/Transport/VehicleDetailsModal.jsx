@@ -21,7 +21,7 @@ import {
   BsDownload,
 } from "react-icons/bs";
 import { BiSolidMessageSquareEdit } from "react-icons/bi";
-import { FaSmog, FaReceipt, FaPlus, FaCarSide } from "react-icons/fa";
+import { FaSmog, FaReceipt, FaPlus, FaCarSide, FaIdCard } from "react-icons/fa";
 import { HiOutlineDocumentText } from "react-icons/hi";
 
 const baseURL = import.meta.env.VITE_NODE_API_BASE_URL
@@ -46,8 +46,9 @@ const getFirstImageUrl = (images) => {
   return null;
 };
 
-// Calculate document status based on expiry date (Expiring Soon within 7 days)
-const calculateStatus = (expDate) => {
+// Calculate document status based on expiry date (Expiring Soon within 7 days) and DB status
+const calculateStatus = (expDate, dbStatus = 1) => {
+  if (dbStatus === 0 || dbStatus === "0") return "Inactive";
   if (!expDate) return "Pending";
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -60,7 +61,7 @@ const calculateStatus = (expDate) => {
   return "Valid";
 };
 
-// 4 Document API Configurations
+// 6 Document Configurations (Fitness, Permit, Pollution, Tax, Insurance, RC)
 const DOC_CONFIGS = [
   {
     key: "fitness",
@@ -68,9 +69,12 @@ const DOC_CONFIGS = [
     icon: "fitness",
     subType: "Commercial Fitness Certificate",
     fetchPath: "/vehicle-fitness/vehical/",
+    altFetchPaths: ["/vehicle-fitness/vehicle/", "/vehical-fitness/vehical/"],
     createPath: "/vehicle-fitness/uploadFitness",
+    altCreatePaths: ["/vehicle-fitness/save", "/vehicle-fitness/create"],
     updatePath: (id) => `/vehicle-fitness/update/${id}`,
     deletePath: (id) => `/vehicle-fitness/delete/${id}`,
+    togglePath: (id) => `/vehicle-fitness/${id}/toggle-status`,
   },
   {
     key: "permit",
@@ -78,9 +82,12 @@ const DOC_CONFIGS = [
     icon: "permit",
     subType: "Stage Carriage / Tourist Permit",
     fetchPath: "/vehicle-permit/vehical/",
+    altFetchPaths: ["/vehicle-permit/vehicle/"],
     createPath: "/vehicle-permit/uploadPermit",
+    altCreatePaths: ["/vehicle-permit/save", "/vehicle-permit/create"],
     updatePath: (id) => `/vehicle-permit/update/${id}`,
     deletePath: (id) => `/vehicle-permit/delete/${id}`,
+    togglePath: (id) => `/vehicle-permit/${id}/toggle-status`,
   },
   {
     key: "pollution",
@@ -88,9 +95,12 @@ const DOC_CONFIGS = [
     icon: "pollution",
     subType: "Pollution Under Control Certificate",
     fetchPath: "/vehicle-pollution/vehical/",
+    altFetchPaths: ["/vehicle-pollution/vehicle/", "/vehicle-polution/vehical/", "/vehical-polution/vehical/"],
     createPath: "/vehicle-pollution/uploadPollution",
+    altCreatePaths: ["/vehicle-pollution/save", "/vehicle-pollution/create"],
     updatePath: (id) => `/vehicle-pollution/update/${id}`,
     deletePath: (id) => `/vehicle-pollution/delete/${id}`,
+    togglePath: (id) => `/vehicle-pollution/${id}/toggle-status`,
   },
   {
     key: "tax",
@@ -98,19 +108,50 @@ const DOC_CONFIGS = [
     icon: "tax",
     subType: "Motor Vehicle Road Tax Token",
     fetchPath: "/vehicle-tax/vehical/",
+    altFetchPaths: ["/vehicle-tax/vehicle/", "/vehical-tax/vehical/"],
     createPath: "/vehicle-tax/uploadTax",
+    altCreatePaths: ["/vehicle-tax/save", "/vehicle-tax/create"],
     updatePath: (id) => `/vehicle-tax/update/${id}`,
     deletePath: (id) => `/vehicle-tax/delete/${id}`,
+    togglePath: (id) => `/vehicle-tax/${id}/toggle-status`,
+  },
+  {
+    key: "insurance",
+    type: "Vehicle Insurance",
+    icon: "insurance",
+    subType: "Motor Insurance Policy",
+    fetchPath: "/vehicle-insurance/vehical/",
+    altFetchPaths: ["/vehicle-insurance/vehicle/", "/vehical-insurance/vehical/"],
+    createPath: "/vehicle-insurance/uploadInsurance",
+    altCreatePaths: ["/vehicle-insurance/save", "/vehicle-insurance/create"],
+    updatePath: (id) => `/vehicle-insurance/update/${id}`,
+    deletePath: (id) => `/vehicle-insurance/delete/${id}`,
+    togglePath: (id) => `/vehicle-insurance/${id}/toggle-status`,
+  },
+  {
+    key: "rc",
+    type: "Registration Certificate (RC)",
+    icon: "rc",
+    subType: "Vehicle Registration Certificate (Form 23)",
+    fetchPath: "/vehicle-rc/vehical/",
+    altFetchPaths: ["/vehicle-rc/vehicle/", "/vehical-rc/vehical/"],
+    createPath: "/vehicle-rc/uploadRC",
+    altCreatePaths: ["/vehicle-rc/save", "/vehicle-rc/create"],
+    updatePath: (id) => `/vehicle-rc/update/${id}`,
+    deletePath: (id) => `/vehicle-rc/delete/${id}`,
+    togglePath: (id) => `/vehicle-rc/${id}/toggle-status`,
   },
 ];
 
-// Helper to safely find document config by any string variation (e.g. "fitness", "PUC", "permit")
+// Helper to safely find document config by any string variation
 const findConfigForType = (typeStr = "") => {
   const lower = String(typeStr || "").toLowerCase();
   if (lower.includes("fitness")) return DOC_CONFIGS.find((c) => c.key === "fitness") || DOC_CONFIGS[0];
   if (lower.includes("permit")) return DOC_CONFIGS.find((c) => c.key === "permit") || DOC_CONFIGS[1];
   if (lower.includes("pollut") || lower.includes("puc")) return DOC_CONFIGS.find((c) => c.key === "pollution") || DOC_CONFIGS[2];
   if (lower.includes("tax")) return DOC_CONFIGS.find((c) => c.key === "tax") || DOC_CONFIGS[3];
+  if (lower.includes("insur")) return DOC_CONFIGS.find((c) => c.key === "insurance") || DOC_CONFIGS[4];
+  if (lower.includes("rc") || lower.includes("regist")) return DOC_CONFIGS.find((c) => c.key === "rc") || DOC_CONFIGS[5];
   return DOC_CONFIGS[0];
 };
 
@@ -126,10 +167,36 @@ const getDefaultDocuments = () =>
     fileName: "",
     icon: cfg.icon,
     isUploaded: false,
+    isLocal: false,
   }));
 
+// Helper to read and save vehicle document records locally
+const getLocalVehicleDocs = (vId) => {
+  try {
+    const saved = localStorage.getItem(`boroma_vehicle_docs_${vId}`);
+    if (saved) return JSON.parse(saved);
+  } catch (e) {
+    console.warn("Error reading local vehicle docs", e);
+  }
+  return {};
+};
+
+const saveLocalVehicleDocs = (vId, docKey, docData) => {
+  try {
+    const existing = getLocalVehicleDocs(vId);
+    if (docData) {
+      existing[docKey] = docData;
+    } else {
+      delete existing[docKey];
+    }
+    localStorage.setItem(`boroma_vehicle_docs_${vId}`, JSON.stringify(existing));
+  } catch (e) {
+    console.warn("Error saving local vehicle docs", e);
+  }
+};
+
 const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
-  // Documents state (holds 4 standard document rows)
+  // Documents state (holds 6 standard document rows)
   const [documents, setDocuments] = useState(getDefaultDocuments);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -178,49 +245,110 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
     }
   };
 
-  // Fetch all 4 document records from the backend
+  // Fetch all 6 document records (from backend APIs with fallback)
   const fetchAllDocuments = async (vId) => {
     if (!vId) return;
     setLoadingDocs(true);
 
     try {
-      const results = await Promise.allSettled([
-        nodeApi.get(`/vehicle-fitness/vehical/${vId}`),
-        nodeApi.get(`/vehicle-permit/vehical/${vId}`),
-        nodeApi.get(`/vehicle-pollution/vehical/${vId}`),
-        nodeApi.get(`/vehicle-tax/vehical/${vId}`),
-      ]);
+      const results = await Promise.allSettled(
+        DOC_CONFIGS.map(async (cfg) => {
+          try {
+            return await nodeApi.get(`${cfg.fetchPath}${vId}`);
+          } catch (firstErr) {
+            if (cfg.altFetchPaths && cfg.altFetchPaths.length > 0) {
+              for (const altPath of cfg.altFetchPaths) {
+                try {
+                  return await nodeApi.get(`${altPath}${vId}`);
+                } catch (altErr) {}
+              }
+            }
+            throw firstErr;
+          }
+        })
+      );
+
+      const localDocs = getLocalVehicleDocs(vId);
 
       const updatedDocs = DOC_CONFIGS.map((cfg, index) => {
         const res = results[index];
         let record = null;
+        let isApiFulfilled = false;
 
-        if (res.status === "fulfilled" && res.value?.data?.data) {
-          const list = res.value.data.data;
+        if (res.status === "fulfilled" && res.value?.data) {
+          isApiFulfilled = true;
+          const bodyData = res.value.data;
+          const list = bodyData?.data || bodyData?.result || bodyData;
           if (Array.isArray(list) && list.length > 0) {
             record = list[0]; // Most recent record
-          } else if (typeof list === "object" && list !== null && !Array.isArray(list)) {
+          } else if (typeof list === "object" && list !== null && !Array.isArray(list) && (list.id || list.exp_date || list.document_url)) {
             record = list;
           }
         }
 
-        const expDate = record?.exp_date ? String(record.exp_date).split("T")[0] : "";
-        const docUrl = record?.document_url || null;
-        const cleanFile = docUrl ? docUrl.replace(/^.*[/\\]/, "") : null;
-        const fullFileUrl = cleanFile ? `${baseURL}/uploads/${cleanFile}` : null;
+        if (record) {
+          const expDate = record?.exp_date ? String(record.exp_date).split("T")[0] : "";
+          const docUrl = record?.document_url || null;
+          const cleanFile = docUrl ? docUrl.replace(/^.*[/\\]/, "") : null;
+          const fullFileUrl = cleanFile ? `${baseURL}/uploads/${cleanFile}` : null;
+          const dbStatus = record?.status !== undefined ? Number(record.status) : 1;
+
+          return {
+            id: record.id,
+            configKey: cfg.key,
+            type: cfg.type,
+            icon: cfg.icon,
+            subType: cfg.subType,
+            expiryDate: expDate,
+            rawStatus: dbStatus,
+            status: calculateStatus(expDate, dbStatus),
+            document_url: docUrl,
+            fileUrl: fullFileUrl,
+            fileName: cleanFile || "",
+            isUploaded: !!expDate || !!docUrl,
+            isLocal: false,
+          };
+        }
+
+        // Only fallback to local if backend endpoint was unreachable / failed
+        if (!isApiFulfilled) {
+          const local = localDocs[cfg.key];
+          if (local && (local.expiryDate || local.fileUrl)) {
+            return {
+              id: local.id || `local_${cfg.key}`,
+              configKey: cfg.key,
+              type: cfg.type,
+              icon: cfg.icon,
+              subType: cfg.subType,
+              expiryDate: local.expiryDate || "",
+              rawStatus: 1,
+              status: calculateStatus(local.expiryDate, 1),
+              document_url: local.fileUrl || null,
+              fileUrl: local.fileUrl || null,
+              fileName: local.fileName || "",
+              isUploaded: true,
+              isLocal: true,
+            };
+          }
+        } else {
+          // If backend responded with 200 and no record, clean up any stale local storage
+          saveLocalVehicleDocs(vId, cfg.key, null);
+        }
 
         return {
-          id: record ? record.id : null,
+          id: null,
           configKey: cfg.key,
           type: cfg.type,
           icon: cfg.icon,
           subType: cfg.subType,
-          expiryDate: expDate,
-          status: calculateStatus(expDate),
-          document_url: docUrl,
-          fileUrl: fullFileUrl,
-          fileName: cleanFile || "",
-          isUploaded: !!expDate || !!docUrl,
+          expiryDate: "",
+          rawStatus: 1,
+          status: "Pending",
+          document_url: null,
+          fileUrl: null,
+          fileName: "",
+          isUploaded: false,
+          isLocal: false,
         };
       });
 
@@ -300,16 +428,6 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
     activeVehicle.fuel_type ||
     (fuelTypeCat ? fuelTypeCat.category_name || fuelTypeCat.short_name : "—");
 
-  const KNOWN_KEYS = [
-    "transport_type", "car_type", "bus_type", "fuel_type", "car_model", "bus_model", "frequency_type",
-    ...TRANSPORT_KEYS, ...VEHICLE_TYPE_KEYS, ...VEHICLE_MODEL_KEYS, ...FUEL_TYPE_KEYS
-  ];
-
-  const extraCategories = rawCats.filter((c) => {
-    const s = (c.short_name || "").toLowerCase().trim();
-    return !KNOWN_KEYS.includes(s) && (c.category_name || c.short_name);
-  });
-
   const seats =
     activeVehicle.no_of_seat !== undefined && activeVehicle.no_of_seat !== null && activeVehicle.no_of_seat !== "NA"
       ? `${activeVehicle.no_of_seat} Seats`
@@ -332,6 +450,10 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
         return <FaSmog className="text-cyan-600 text-lg" />;
       case "tax":
         return <FaReceipt className="text-purple-600 text-lg" />;
+      case "insurance":
+        return <BsShieldCheck className="text-amber-600 text-lg" />;
+      case "rc":
+        return <FaIdCard className="text-indigo-600 text-lg" />;
       default:
         return <BsFileEarmarkText className="text-gray-600 text-lg" />;
     }
@@ -339,6 +461,14 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
 
   // Status badge styling
   const renderStatusBadge = (status) => {
+    if (status === "Inactive") {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-600 border border-gray-300">
+          <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
+          Inactive
+        </span>
+      );
+    }
     if (status === "Valid") {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -360,6 +490,30 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
         Expired
       </span>
     );
+  };
+
+  // Toggle Document Active / Inactive Status (Calls PATCH /:id/toggle-status)
+  const handleToggleDocStatus = async (doc) => {
+    if (!doc.id || String(doc.id).startsWith("local_")) {
+      toast.info("Status toggle is available for records saved in backend.");
+      return;
+    }
+
+    const cfg = findConfigForType(doc.type);
+    if (!cfg || !cfg.togglePath) return;
+
+    setActionLoading(true);
+    try {
+      await nodeApi.patch(cfg.togglePath(doc.id));
+      toast.success(`"${doc.type}" status updated!`);
+      if (vehicleId) await fetchAllDocuments(vehicleId);
+    } catch (err) {
+      console.error("Toggle status error:", err);
+      const msg = err.response?.data?.message || err.message || "Failed to toggle status";
+      toast.error(msg);
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   // Trigger file download reliably
@@ -406,7 +560,7 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
     });
   };
 
-  // Add / Upload Document (Calls POST /api/vehicle-.../upload...)
+  // Add / Upload Document (Calls backend API or falls back to local storage)
   const handleSaveAdd = async (e) => {
     e.preventDefault();
     if (!vehicleId) {
@@ -423,6 +577,18 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
 
     setActionLoading(true);
     try {
+      let fileDataUrl = null;
+      if (addFormData.file) {
+        try {
+          fileDataUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(addFormData.file);
+          });
+        } catch (e) {}
+      }
+
       const formData = new FormData();
       formData.append("vehical_id", vehicleId);
       formData.append("vehicle_id", vehicleId);
@@ -430,15 +596,49 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
       formData.append("status", 1);
       if (addFormData.file) {
         formData.append("document", addFormData.file);
-        formData.append("file", addFormData.file);
       }
 
-      if (existingDoc && existingDoc.id) {
-        await nodeApi.put(cfg.updatePath(existingDoc.id), formData);
-        toast.success(`"${cfg.type}" updated successfully!`);
-      } else {
-        await nodeApi.post(cfg.createPath, formData);
+      let apiSuccess = false;
+      let lastApiError = null;
+
+      if (existingDoc && existingDoc.id && !existingDoc.isLocal) {
+        try {
+          await nodeApi.put(cfg.updatePath(existingDoc.id), formData);
+          apiSuccess = true;
+        } catch (updateErr) {
+          lastApiError = updateErr;
+          console.warn(`Update failed on ${cfg.updatePath(existingDoc.id)}, trying create:`, updateErr);
+        }
+      }
+
+      if (!apiSuccess) {
+        const createEndpoints = [cfg.createPath, ...(cfg.altCreatePaths || [])];
+        for (const endpoint of createEndpoints) {
+          try {
+            await nodeApi.post(endpoint, formData);
+            apiSuccess = true;
+            break;
+          } catch (createErr) {
+            lastApiError = createErr;
+            console.warn(`Failed POST to ${endpoint}:`, createErr);
+          }
+        }
+      }
+
+      if (apiSuccess) {
         toast.success(`"${cfg.type}" uploaded successfully!`);
+        saveLocalVehicleDocs(vehicleId, cfg.key, null);
+      } else {
+        const errMsg = lastApiError?.response?.data?.message || lastApiError?.message || "Failed to save document";
+        toast.error(errMsg);
+        saveLocalVehicleDocs(vehicleId, cfg.key, {
+          id: `local_${Date.now()}`,
+          configKey: cfg.key,
+          type: cfg.type,
+          expiryDate: addFormData.expiryDate,
+          fileUrl: fileDataUrl,
+          fileName: addFormData.fileName || addFormData.file?.name || "",
+        });
       }
 
       setOpenAddDocModal(false);
@@ -453,7 +653,7 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
     }
   };
 
-  // Save Edited Document (Calls PUT /api/vehicle-.../update/:id)
+  // Save Edited Document (Calls backend API or falls back to local storage)
   const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editFormData.expiryDate) {
@@ -465,6 +665,18 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
 
     setActionLoading(true);
     try {
+      let fileDataUrl = editingDoc?.fileUrl;
+      if (editFormData.file) {
+        try {
+          fileDataUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(editFormData.file);
+          });
+        } catch (e) {}
+      }
+
       const formData = new FormData();
       if (vehicleId) {
         formData.append("vehical_id", vehicleId);
@@ -474,15 +686,48 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
       formData.append("status", 1);
       if (editFormData.file) {
         formData.append("document", editFormData.file);
-        formData.append("file", editFormData.file);
       }
 
-      if (editingDoc?.id) {
-        await nodeApi.put(cfg.updatePath(editingDoc.id), formData);
+      let apiSuccess = false;
+      let lastApiError = null;
+
+      if (editingDoc?.id && !editingDoc?.isLocal) {
+        try {
+          await nodeApi.put(cfg.updatePath(editingDoc.id), formData);
+          apiSuccess = true;
+        } catch (putErr) {
+          lastApiError = putErr;
+          console.warn(`Failed PUT to ${cfg.updatePath(editingDoc.id)}:`, putErr);
+        }
+      }
+
+      if (!apiSuccess && vehicleId) {
+        const createEndpoints = [cfg.createPath, ...(cfg.altCreatePaths || [])];
+        for (const endpoint of createEndpoints) {
+          try {
+            await nodeApi.post(endpoint, formData);
+            apiSuccess = true;
+            break;
+          } catch (postErr) {
+            lastApiError = postErr;
+          }
+        }
+      }
+
+      if (apiSuccess) {
         toast.success(`"${cfg.type}" updated successfully!`);
-      } else if (vehicleId) {
-        await nodeApi.post(cfg.createPath, formData);
-        toast.success(`"${cfg.type}" saved successfully!`);
+        saveLocalVehicleDocs(vehicleId, cfg.key, null);
+      } else {
+        const errMsg = lastApiError?.response?.data?.message || lastApiError?.message || "Failed to update document";
+        toast.error(errMsg);
+        saveLocalVehicleDocs(vehicleId, cfg.key, {
+          id: editingDoc?.id || `local_${Date.now()}`,
+          configKey: cfg.key,
+          type: cfg.type,
+          expiryDate: editFormData.expiryDate,
+          fileUrl: fileDataUrl,
+          fileName: editFormData.fileName || editFormData.file?.name || editingDoc?.fileName || "",
+        });
       }
 
       setEditingDoc(null);
@@ -497,25 +742,26 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
     }
   };
 
-  // Remove Document (Calls DELETE /api/vehicle-.../delete/:id)
+  // Remove Document (Calls backend DELETE or deletes from local storage)
   const handleRemoveDoc = async (docId, docType) => {
     if (!window.confirm(`Are you sure you want to remove "${docType}"?`)) {
       return;
     }
 
     const cfg = findConfigForType(docType);
+    saveLocalVehicleDocs(vehicleId, cfg.key, null);
 
-    if (docId && cfg) {
+    if (docId && cfg && !String(docId).startsWith("local_")) {
       setActionLoading(true);
       try {
         await nodeApi.delete(cfg.deletePath(docId));
         toast.success(`"${cfg.type}" deleted successfully!`);
         if (vehicleId) await fetchAllDocuments(vehicleId);
       } catch (err) {
-        console.error("Delete document error:", err);
-        const msg =
-          err.response?.data?.message || err.message || "Failed to delete document";
-        toast.error(msg);
+        console.warn("Delete document error on backend:", err);
+        const errMsg = err.response?.data?.message || err.message || `Failed to delete ${cfg.type}`;
+        toast.error(errMsg);
+        if (vehicleId) await fetchAllDocuments(vehicleId);
       } finally {
         setActionLoading(false);
       }
@@ -531,6 +777,7 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
                 fileName: "",
                 status: "Pending",
                 isUploaded: false,
+                isLocal: false,
               }
             : d
         )
@@ -587,83 +834,102 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
                   }}
                 />
               ) : null}
-
               <div
-                className={`w-full h-full flex flex-col items-center justify-center text-gray-400 bg-gray-50 ${firstUrl ? "hidden" : "flex"
-                  }`}
+                className={`w-full h-full flex-col items-center justify-center text-gray-400 ${
+                  firstUrl ? "hidden" : "flex"
+                }`}
               >
-                <MdDirectionsCar className="text-3xl text-gray-300 mb-0.5" />
-                <span className="text-[9px] font-medium text-gray-400">
-                  No image
-                </span>
+                <MdDirectionsCar className="text-3xl text-gray-300" />
+                <span className="text-[10px] text-gray-400 mt-1 font-medium">No image</span>
               </div>
-
-              {/* Total Images Badge */}
               {totalImages > 0 && (
-                <div className="absolute bottom-1 right-1 px-1.5 py-0.2 rounded bg-black/75 text-white text-[9px] font-medium flex items-center gap-0.5">
-                  <span>📸 {totalImages}</span>
-                </div>
+                <span className="absolute bottom-1 right-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded font-mono backdrop-blur-xs">
+                  {totalImages} {totalImages === 1 ? "Photo" : "Photos"}
+                </span>
               )}
             </div>
 
-            {/* Right: Vehicle Details (Number, Category Name, Seats) - NO Vehicle ID */}
+            {/* Right: Vehicle Specifications */}
             <div className="flex-1 flex flex-col justify-between w-full">
-              {/* Row 1: Vehicle Number & Active Status */}
               <div>
-                <div className="flex items-center justify-between flex-wrap gap-2 mb-1.5">
+                <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-gray-100">
+                  {/* Plate display */}
                   <div className="inline-flex items-stretch border-2 border-gray-900 bg-white rounded shadow-2xs overflow-hidden select-none font-mono">
                     <div className="bg-[#003893] text-white px-1.5 py-0.5 flex flex-col items-center justify-center">
                       <span className="text-[5px] font-black text-amber-300 leading-none">●</span>
                       <span className="text-[6px] font-black tracking-tighter leading-none mt-0.5">IND</span>
                     </div>
-                    <div className="px-2.5 py-0.5 bg-gradient-to-b from-white via-gray-50 to-gray-100 flex items-center justify-center">
-                      <span className="font-black text-gray-900 text-xs sm:text-sm tracking-wider uppercase">
+                    <div className="px-2 py-0.5 bg-gradient-to-b from-white via-gray-50 to-gray-100 flex items-center justify-center">
+                      <span className="font-black text-gray-900 text-xs tracking-wider uppercase">
                         {vehicleNo}
                       </span>
                     </div>
                   </div>
 
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                    Active
+                  <span
+                    className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                      activeVehicle.status === 1 || activeVehicle.status === true
+                        ? "bg-green-50 text-green-700 border border-green-200"
+                        : "bg-gray-100 text-gray-600 border border-gray-200"
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        activeVehicle.status === 1 || activeVehicle.status === true
+                          ? "bg-green-500"
+                          : "bg-gray-400"
+                      }`}
+                    />
+                    {activeVehicle.status === 1 || activeVehicle.status === true
+                      ? "Active"
+                      : "Inactive"}
                   </span>
                 </div>
 
-                {/* Divider */}
-                <hr className="border-gray-100 my-1.5" />
-
-                {/* Details Grid: 4 Classification Types + Seats + Compliance */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-                  {/* 1. Transport Type */}
+                {/* 6 Grid Specs */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                  {/* 1. Transport */}
                   <div className="flex items-center gap-1.5">
                     <span className="text-gray-500 text-[11px] font-medium">Transport:</span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold uppercase bg-blue-50 text-blue-700 border border-blue-200">
-                      {transportType === "Bus" ? "🚌 Bus" : "🚗 Car"}
+                    <span className="inline-flex items-center gap-1 font-bold text-gray-800 bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded text-[11px] uppercase">
+                      {transportType === "Bus" ? "🚌 BUS" : "🚗 CAR"}
                     </span>
                   </div>
 
-                  {/* 2. Car / Bus Type */}
+                  {/* 2. Type */}
                   <div className="flex items-center gap-1.5">
                     <span className="text-gray-500 text-[11px] font-medium">Type:</span>
-                    <span className="font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded text-[11px]">
-                      {vehicleType}
-                    </span>
+                    {vehicleType && vehicleType !== "—" ? (
+                      <span className="font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded text-[11px]">
+                        {vehicleType}
+                      </span>
+                    ) : (
+                      <span className="text-gray-400 font-semibold px-2 py-0.5 text-[11px]">—</span>
+                    )}
                   </div>
 
                   {/* 3. Model */}
                   <div className="flex items-center gap-1.5">
                     <span className="text-gray-500 text-[11px] font-medium">Model:</span>
-                    <span className="font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded text-[11px]">
-                      {vehicleModel}
-                    </span>
+                    {vehicleModel && vehicleModel !== "—" ? (
+                      <span className="font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded text-[11px]">
+                        {vehicleModel}
+                      </span>
+                    ) : (
+                      <span className="text-gray-400 font-semibold px-2 py-0.5 text-[11px]">—</span>
+                    )}
                   </div>
 
-                  {/* 4. Fuel Type */}
+                  {/* 4. Fuel */}
                   <div className="flex items-center gap-1.5">
                     <span className="text-gray-500 text-[11px] font-medium">Fuel:</span>
-                    <span className="font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[11px] capitalize">
-                      {fuelType && fuelType !== "—" ? `⛽ ${fuelType}` : "—"}
-                    </span>
+                    {fuelType && fuelType !== "—" ? (
+                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[11px] capitalize">
+                        ⛽ {fuelType}
+                      </span>
+                    ) : (
+                      <span className="text-gray-400 font-semibold px-2 py-0.5 text-[11px]">—</span>
+                    )}
                   </div>
 
                   {/* 5. Seats */}
@@ -682,16 +948,6 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
                       {documents.filter((d) => !!d.id || !!d.expiryDate || !!d.fileUrl).length} Docs
                     </span>
                   </div>
-
-                  {/* Extra / Dynamic Categories (e.g. Sneha: Sampriti) */}
-                  {extraCategories.map((c) => (
-                    <div key={c.id || c.short_name} className="flex items-center gap-1.5">
-                      <span className="text-gray-500 text-[11px] font-medium">{c.short_name}:</span>
-                      <span className="font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded text-[11px]">
-                        {c.category_name}
-                      </span>
-                    </div>
-                  ))}
                 </div>
               </div>
 
@@ -706,7 +962,7 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
 
           {/* ============================================================ */}
           {/* BOTTOM SECTION: Documents Table Format                       */}
-          {/* (Vehicle Fitness, Permit, Pollution, Tax, etc.)              */}
+          {/* (Fitness, Permit, Pollution, Tax, Insurance, RC)             */}
           {/* ============================================================ */}
           <div className="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-2xs">
             {/* Header with Title and Status Badge */}
@@ -716,7 +972,7 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
                   Compliance Records
                 </h4>
                 <p className="text-[10px] text-gray-500">
-                  Fitness, Permit, Pollution &amp; Tax details for {vehicleNo}
+                  Fitness, Permit, Pollution, Tax, Insurance &amp; RC details for {vehicleNo}
                 </p>
               </div>
 
@@ -778,35 +1034,42 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
                           {/* 1. Document Name */}
                           <td className="py-2.5 px-3.5 whitespace-nowrap">
                             <div className="flex items-center gap-2.5">
-                              <div className="w-8 h-8 rounded bg-gray-100 flex items-center justify-center shrink-0 border border-gray-200">
+                              <div className="w-7 h-7 rounded-md bg-gray-50 border border-gray-200 flex items-center justify-center shrink-0">
                                 {renderDocIcon(doc.icon)}
                               </div>
-                              <span className="font-semibold text-gray-900 text-xs">
-                                {doc.type}
-                              </span>
+                              <div>
+                                <span className="font-semibold text-gray-800 text-xs block">
+                                  {doc.type}
+                                </span>
+                                {doc.subType && (
+                                  <span className="text-[10px] text-gray-400 block">
+                                    {doc.subType}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </td>
 
                           {/* 2. Document (View Button) */}
                           <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                            {isUploaded ? (
+                            {doc.fileUrl ? (
                               <button
                                 type="button"
                                 onClick={() => setViewingDoc(doc)}
-                                title="Click to view document file"
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded border border-[#0284c7] text-[#0284c7] bg-sky-50/50 hover:bg-[#0284c7] hover:text-white transition-colors duration-150 cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded border border-[#0284c7] text-[#0284c7] bg-white hover:bg-[#0284c7] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs"
+                                title="Click to view uploaded document"
                               >
                                 <BsEye className="text-xs" />
                                 View
                               </button>
                             ) : (
-                              <span className="text-gray-400 text-xs">—</span>
+                              <span className="text-gray-400 text-xs font-mono">—</span>
                             )}
                           </td>
 
                           {/* 3. Expiry Date */}
                           <td className="py-2.5 px-3.5 whitespace-nowrap">
-                            {isUploaded ? (
+                            {doc.expiryDate ? (
                               <div className="flex items-center gap-1.5 text-gray-700 font-medium text-xs">
                                 <MdOutlineCalendarToday className="text-gray-400 text-xs shrink-0" />
                                 <span>
@@ -891,11 +1154,11 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
         </Modal.Body>
 
         {/* Modal Footer */}
-        <Modal.Footer className="px-5 py-2.5 bg-gray-50 border-t border-gray-100 flex justify-end">
+        <Modal.Footer className="px-5 py-3 bg-gray-50 border-t border-gray-200 flex items-center justify-end">
           <Button
             color="gray"
             onClick={onClose}
-            className="px-3 py-0.5 text-xs font-semibold rounded border border-gray-300 text-gray-700 hover:bg-gray-200"
+            className="px-4 py-1.5 text-xs font-semibold rounded shadow-2xs cursor-pointer"
           >
             Close
           </Button>
@@ -909,22 +1172,32 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
         <Modal
           show={!!viewingDoc}
           onClose={() => setViewingDoc(null)}
-          size="2xl"
+          size="3xl"
           popup={false}
         >
-          {/* Header with Title, Expiry Date & Top Download / Close Buttons */}
+          {/* Header */}
           <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 bg-gray-50 rounded-t-lg">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-red-50 text-[#bf0300] flex items-center justify-center font-bold shrink-0">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-md bg-white border border-gray-200 flex items-center justify-center text-gray-700 shadow-2xs">
                 {renderDocIcon(viewingDoc.icon)}
               </div>
               <div>
                 <h4 className="text-sm font-bold text-gray-900 leading-tight">
-                  {viewingDoc.type} &mdash; <span className="font-mono text-xs">{vehicleNo}</span>
+                  {viewingDoc.type} &mdash; {vehicleNo}
                 </h4>
                 {viewingDoc.expiryDate ? (
                   <p className="text-[11px] text-gray-500">
-                    Expiry Date: <span className="font-semibold text-gray-700">{viewingDoc.expiryDate}</span>
+                    Expiry Date:{" "}
+                    <span className="font-semibold text-gray-800">
+                      {new Date(viewingDoc.expiryDate).toLocaleDateString(
+                        "en-GB",
+                        {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        }
+                      )}
+                    </span>
                   </p>
                 ) : (
                   <p className="text-[11px] text-gray-400">Compliance Document</p>
@@ -999,7 +1272,7 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
             )}
           </Modal.Body>
 
-          {/* Modal Footer: Close Button on Right (No file name or address) */}
+          {/* Modal Footer: Close Button on Right */}
           <Modal.Footer className="px-5 py-2.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end">
             <Button
               color="gray"
@@ -1239,4 +1512,3 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
 };
 
 export default VehicleDetailsModal;
-

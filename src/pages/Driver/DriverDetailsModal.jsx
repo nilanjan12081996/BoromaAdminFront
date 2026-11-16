@@ -30,23 +30,33 @@ import {
   BsFileEarmarkText,
   BsDownload,
 } from "react-icons/bs";
-import { BiSolidMessageSquareEdit } from "react-icons/bi";
-import { MdDelete, MdClose, MdCheckCircle, MdOutlineWarningAmber, MdCloudUpload } from "react-icons/md";
+import { BiSolidMessageSquareEdit, BiLoaderAlt } from "react-icons/bi";
+import { MdDelete, MdClose, MdCheckCircle, MdOutlineWarningAmber, MdCloudUpload, MdAccountBalance } from "react-icons/md";
 import { FaIdCard, FaAddressCard } from "react-icons/fa";
+import { getDriverPhoto } from "./driverPhotoHelper";
 
-// 2 Standard Driver Compliance Documents requested by user
+// 3 Standard Driver Compliance Documents requested by user
 const DRIVER_DOC_CONFIGS = [
   {
     key: "driving_licence",
     title: "Driving Licence",
     subType: "Commercial / Transport Driving Licence",
     icon: "licence",
+    docType: "L",
   },
   {
     key: "aadhaar_card",
     title: "Aadhaar Card",
     subType: "Government UIDAI National Identity Card",
     icon: "aadhaar",
+    docType: "A",
+  },
+  {
+    key: "banking_details",
+    title: "Banking Details",
+    subType: "Bank Passbook / Cancelled Cheque",
+    icon: "bank",
+    docType: "BK",
   },
 ];
 
@@ -95,6 +105,7 @@ const DriverDetailsModal = ({
   // Modals inside details
   const [viewingDoc, setViewingDoc] = useState(null);
   const [editingDoc, setEditingDoc] = useState(null);
+  const [downloading, setDownloading] = useState(false);
 
   // Form state for add/edit document
   const [formData, setFormData] = useState({
@@ -118,6 +129,7 @@ const DriverDetailsModal = ({
     const list = Array.isArray(driverDetailsList) ? driverDetailsList : [];
     const licenceDoc = list.find((d) => d.doc_type === "L");
     const aadhaarDoc = list.find((d) => d.doc_type === "A");
+    const bankDoc = list.find((d) => d.doc_type === "BK");
 
     setDocuments([
       {
@@ -148,6 +160,20 @@ const DriverDetailsModal = ({
         status: aadhaarDoc?.status,
         raw: aadhaarDoc || null,
       },
+      {
+        key: "banking_details",
+        title: "Banking Details",
+        subType: "Bank Passbook / Cancelled Cheque",
+        icon: "bank",
+        id: bankDoc?.id || null,
+        expiryDate: "",
+        doc_url: bankDoc?.doc_url || null,
+        fileUrl: getFullDocUrl(bankDoc?.doc_url),
+        fileName: bankDoc?.doc_url ? bankDoc.doc_url.replace(/^.*[/\\]/, "") : "",
+        isUploaded: !!bankDoc?.doc_url,
+        status: bankDoc?.status,
+        raw: bankDoc || null,
+      },
     ]);
   }, [driverDetailsList, driverId]);
 
@@ -165,6 +191,7 @@ const DriverDetailsModal = ({
       .slice(0, 2)
       .join("")
       .toUpperCase() || "D";
+  const driverPhoto = driver ? getDriverPhoto(driver) : null;
 
   // Completed count (uploaded documents)
   const completedCount = documents.filter((d) => d.isUploaded || d.fileUrl).length;
@@ -191,7 +218,9 @@ const DriverDetailsModal = ({
     }
 
     const isLicence = formData.key === "driving_licence";
-    const docType = isLicence ? "L" : "A";
+    let docType = "L";
+    if (formData.key === "aadhaar_card") docType = "A";
+    if (formData.key === "banking_details") docType = "BK";
 
     if (isLicence && !formData.expiryDate) {
       toast.error("Please enter validity / expiry date for Driving Licence.");
@@ -207,7 +236,7 @@ const DriverDetailsModal = ({
     const payload = new FormData();
     payload.append("driver_id", driverId);
     payload.append("doc_type", docType);
-    if (formData.expiryDate) {
+    if (formData.expiryDate && isLicence) {
       payload.append("exp_date", formData.expiryDate);
     }
     payload.append("status", 1);
@@ -270,6 +299,111 @@ const DriverDetailsModal = ({
     }
   };
 
+  // Helper to generate a clean download filename with extension
+  const getDownloadFileName = (doc) => {
+    if (!doc) return "driver_document.png";
+    const safeDriver = (driverName || "driver").trim().replace(/[^a-zA-Z0-9_-]/g, "_");
+    const safeTitle = (doc.title || doc.key || "document").trim().replace(/[^a-zA-Z0-9_-]/g, "_");
+    const src = doc.fileName || doc.fileUrl || "";
+    const match = src.split("?")[0].match(/\.([a-zA-Z0-9]+)$/);
+    const ext = match ? `.${match[1]}` : (doc.fileUrl?.toLowerCase().endsWith(".pdf") ? ".pdf" : ".png");
+    return `${safeDriver}_${safeTitle}${ext}`;
+  };
+
+  // Download document file reliably (fetches Blob to bypass browser cross-origin download restrictions)
+  const handleDownloadFile = async (url, fallbackName) => {
+    if (!url) {
+      toast.error("Download URL not found");
+      return;
+    }
+
+    let downloadFileName = fallbackName || "document";
+    const cleanUrl = url.split("?")[0];
+    const urlExtMatch = cleanUrl.match(/\.([a-zA-Z0-9]+)$/);
+    if (!downloadFileName.includes(".") && urlExtMatch) {
+      downloadFileName = `${downloadFileName}.${urlExtMatch[1]}`;
+    }
+
+    // Direct download if already data URL
+    if (url.startsWith("data:")) {
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = downloadFileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        toast.success("Document downloaded successfully!");
+        return;
+      } catch (err) {
+        console.warn("Data URL download error:", err);
+      }
+    }
+
+    setDownloading(true);
+    const toastId = toast.loading("Downloading document...");
+
+    try {
+      const response = await fetch(url, { method: "GET" });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const blob = await response.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+
+      // Guess extension from blob type if missing
+      if (!downloadFileName.includes(".")) {
+        if (blob.type === "application/pdf") downloadFileName += ".pdf";
+        else if (blob.type === "image/jpeg") downloadFileName += ".jpg";
+        else if (blob.type === "image/png") downloadFileName += ".png";
+        else if (blob.type === "image/webp") downloadFileName += ".webp";
+        else downloadFileName += ".png";
+      }
+
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = downloadFileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      setTimeout(() => {
+        window.URL.revokeObjectURL(blobUrl);
+      }, 1000);
+
+      toast.update(toastId, {
+        render: "Document downloaded successfully!",
+        type: "success",
+        isLoading: false,
+        autoClose: 2500,
+      });
+    } catch (err) {
+      console.warn("Direct blob download failed, falling back to new window:", err);
+      // Fallback: Open in new window/tab if fetch is blocked
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.download = downloadFileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } catch (fallbackErr) {
+        window.open(url, "_blank");
+      }
+      toast.update(toastId, {
+        render: "Document opened in new tab. You can save it from there.",
+        type: "info",
+        isLoading: false,
+        autoClose: 3500,
+      });
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   // Render Status Badge
   const renderStatusBadge = (status) => {
     if (status === "Valid") {
@@ -317,7 +451,7 @@ const DriverDetailsModal = ({
                 Driver Details &amp; Compliance
               </h3>
               <p className="text-[11px] text-gray-400">
-                Driver verification, Driving Licence, and Aadhaar Card documents
+                Driver verification: Driving Licence, Aadhaar Card, and Banking Details
               </p>
             </div>
           </div>
@@ -331,22 +465,72 @@ const DriverDetailsModal = ({
         </div>
 
         <Modal.Body className="p-4 sm:p-5 max-h-[75vh] overflow-y-auto space-y-4">
-          {/* Top Profile Card Banner (No ID shown) */}
-          <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-slate-800 via-indigo-900 to-slate-900 p-4 text-white shadow-md">
-            <div className="flex flex-col sm:flex-row items-center sm:items-start justify-between gap-3">
-              <div className="flex items-center gap-3.5 text-center sm:text-left">
-                <div className="w-13 h-13 rounded-full bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-lg font-bold text-white shadow-inner shrink-0">
-                  {initials}
-                </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-white tracking-wide">
+          {/* Top Profile Card Banner (Boroma Red Brand Gradient) */}
+          <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-[#4f0605] via-[#780a08] to-[#9e100d] p-4 text-white shadow-md">
+            {/* Decorative subtle circles matching brand */}
+            <div className="absolute -right-6 -bottom-6 w-28 h-28 rounded-full bg-white/10 pointer-events-none" />
+            <div className="absolute right-12 -top-6 w-20 h-20 rounded-full bg-white/5 pointer-events-none" />
+
+            <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4 text-center sm:text-left min-w-0">
+                {driverPhoto ? (
+                  <div
+                    onClick={() =>
+                      setViewingDoc({
+                        title: `${driverName} — Profile Photo`,
+                        fileUrl: driverPhoto,
+                        fileName: `${driverName.replace(/\s+/g, "_")}_Profile_Photo.png`,
+                      })
+                    }
+                    className="rounded-full overflow-hidden border-2 border-white/80 shadow-md shrink-0 bg-black/20 flex items-center justify-center cursor-pointer hover:ring-2 hover:ring-white/80 transition-all duration-150"
+                    style={{
+                      width: "72px",
+                      height: "72px",
+                      minWidth: "72px",
+                      minHeight: "72px",
+                      maxWidth: "72px",
+                      maxHeight: "72px",
+                    }}
+                    title="Click to view full profile photo"
+                  >
+                    <img
+                      src={driverPhoto}
+                      alt={driverName}
+                      className="w-full h-full object-cover rounded-full block"
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        maxWidth: "100%",
+                        maxHeight: "100%",
+                        objectFit: "cover",
+                        display: "block",
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className="rounded-full bg-gradient-to-br from-[#800a08] to-[#c7110e] border-2 border-white/80 flex items-center justify-center text-xl font-bold text-white shadow-inner shrink-0"
+                    style={{
+                      width: "72px",
+                      height: "72px",
+                      minWidth: "72px",
+                      minHeight: "72px",
+                      maxWidth: "72px",
+                      maxHeight: "72px",
+                    }}
+                  >
+                    {initials}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-base sm:text-lg font-bold text-white tracking-wide truncate">
                     {driverName}
                   </h3>
 
                   {/* Clean Contact Info inside banner */}
-                  <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-indigo-100">
+                  <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-red-100/90">
                     {driverPhone && (
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex items-center gap-1 shrink-0">
                         <HiOutlinePhone className="text-green-400 text-sm" />
                         <a href={`tel:${driverPhone}`} className="hover:underline font-mono">
                           +91 {driverPhone}
@@ -354,9 +538,9 @@ const DriverDetailsModal = ({
                       </span>
                     )}
                     {driverEmail && (
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex items-center gap-1 shrink-0 truncate max-w-[240px]">
                         <HiOutlineMail className="text-blue-300 text-sm" />
-                        <a href={`mailto:${driverEmail}`} className="hover:underline">
+                        <a href={`mailto:${driverEmail}`} className="hover:underline truncate" title={driverEmail}>
                           {driverEmail}
                         </a>
                       </span>
@@ -368,16 +552,14 @@ const DriverDetailsModal = ({
               {/* Status Badge */}
               <div className="shrink-0">
                 <span
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
-                    isActive
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${isActive
                       ? "bg-green-500/20 text-green-300 border border-green-400/30"
                       : "bg-gray-500/20 text-gray-300 border border-gray-400/30"
-                  }`}
+                    }`}
                 >
                   <span
-                    className={`w-2 h-2 rounded-full ${
-                      isActive ? "bg-green-400" : "bg-gray-400"
-                    }`}
+                    className={`w-2 h-2 rounded-full ${isActive ? "bg-green-400" : "bg-gray-400"
+                      }`}
                   />
                   {isActive ? "Active Account" : "Inactive Account"}
                 </span>
@@ -397,7 +579,7 @@ const DriverDetailsModal = ({
                   Compliance Records
                 </h4>
                 <p className="text-[10px] text-gray-500">
-                  Driving Licence and Aadhaar Card verification for {driverName}
+                  Driving Licence, Aadhaar Card, and Banking Details verification for {driverName}
                 </p>
               </div>
 
@@ -434,8 +616,10 @@ const DriverDetailsModal = ({
                             <div className="w-8 h-8 rounded-lg bg-red-50 text-[#bf0300] flex items-center justify-center font-bold text-sm shrink-0">
                               {doc.key === "driving_licence" ? (
                                 <FaIdCard />
-                              ) : (
+                              ) : doc.key === "aadhaar_card" ? (
                                 <FaAddressCard />
+                              ) : (
+                                <MdAccountBalance />
                               )}
                             </div>
                             <div>
@@ -455,10 +639,10 @@ const DriverDetailsModal = ({
                             <button
                               type="button"
                               onClick={() => setViewingDoc(doc)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded border border-[#0284c7] text-[#0284c7] bg-sky-50/50 hover:bg-[#0284c7] hover:text-white transition cursor-pointer shadow-2xs"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border border-[#0284c7] text-[#0284c7] bg-sky-50/50 hover:bg-[#0284c7] hover:text-white transition cursor-pointer shadow-2xs"
                               title="Click to view uploaded document"
                             >
-                              <BsEye className="text-xs" />
+                              <BsEye className="text-sm" />
                               View
                             </button>
                           ) : (
@@ -666,14 +850,19 @@ const DriverDetailsModal = ({
                       <BsEye />
                       Open PDF in New Tab
                     </a>
-                    <a
-                      href={viewingDoc.fileUrl}
-                      download={viewingDoc.fileName || `${viewingDoc.key}.pdf`}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-gray-700 hover:bg-gray-800 text-white text-xs font-semibold rounded-lg shadow-sm"
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadFile(viewingDoc.fileUrl, getDownloadFileName(viewingDoc))}
+                      disabled={downloading}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-gray-700 hover:bg-gray-800 text-white text-xs font-semibold rounded-lg shadow-sm cursor-pointer transition disabled:opacity-50"
                     >
-                      <BsDownload />
-                      Download
-                    </a>
+                      {downloading ? (
+                        <BiLoaderAlt className="animate-spin text-sm" />
+                      ) : (
+                        <BsDownload className="text-sm" />
+                      )}
+                      <span>{downloading ? "Downloading..." : "Download"}</span>
+                    </button>
                   </div>
                 </div>
               ) : (
@@ -693,16 +882,26 @@ const DriverDetailsModal = ({
             )}
           </Modal.Body>
 
-          <Modal.Footer className="border-t border-gray-100 py-2.5 px-5 flex justify-between">
+          <Modal.Footer className="border-t border-gray-100 py-2.5 px-5 flex justify-between items-center bg-gray-50/50">
             {viewingDoc.fileUrl ? (
-              <a
-                href={viewingDoc.fileUrl}
-                download={viewingDoc.fileName || `${viewingDoc.key}.png`}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded border border-gray-300 text-gray-700 hover:bg-gray-100"
+              <button
+                type="button"
+                onClick={() =>
+                  handleDownloadFile(
+                    viewingDoc.fileUrl,
+                    getDownloadFileName(viewingDoc)
+                  )
+                }
+                disabled={downloading}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 hover:text-gray-900 transition shadow-2xs cursor-pointer disabled:opacity-50"
               >
-                <BsDownload />
-                Download
-              </a>
+                {downloading ? (
+                  <BiLoaderAlt className="animate-spin text-sm text-[#bf0300]" />
+                ) : (
+                  <BsDownload className="text-sm" />
+                )}
+                <span>{downloading ? "Downloading..." : "Download"}</span>
+              </button>
             ) : <div />}
 
             <Button

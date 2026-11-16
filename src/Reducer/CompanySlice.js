@@ -94,9 +94,11 @@ export const updateCompany = createAsyncThunk(
   async (userInput, { rejectWithValue }) => {
     try {
       const id = userInput?.id || userInput?.company_id;
+      const { id: _id, company_id: _cid, ...restInput } = userInput || {};
       const response = await nodeApi.put(`/company/update/${id}`, {
         company_name: userInput?.company_name,
         company_email: userInput?.company_email,
+        ...restInput,
       });
       if (response?.status === 200 || response?.data?.success) {
         return response?.data;

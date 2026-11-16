@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { Button, TextInput } from "flowbite-react";
 import { ToastContainer, toast } from "react-toastify";
@@ -7,7 +7,7 @@ import { AgGridReact } from "ag-grid-react";
 import "ag-grid-community/styles/ag-grid.css";
 import "ag-grid-community/styles/ag-theme-alpine.css";
 import { BiSolidMessageSquareEdit } from "react-icons/bi";
-import { MdDelete, MdDirectionsCar } from "react-icons/md";
+import { MdDelete, MdDirectionsCar, MdAdminPanelSettings } from "react-icons/md";
 import { CgAdd } from "react-icons/cg";
 import { HiOutlineOfficeBuilding, HiOutlineMail, HiOutlineSearch } from "react-icons/hi";
 import { useDispatch, useSelector } from "react-redux";
@@ -23,6 +23,11 @@ import EditCompanyModal from "./EditCompanyModal";
 import DeleteCompanyModal from "./DeleteCompanyModal";
 import StatusToggleRendererCompany from "./StatusToggleRendererCompany";
 import CompanyVehicleModal from "./CompanyVehicleModal";
+import CompanyAdminsModal from "./CompanyAdminsModal";
+import {
+  getStoredCompanyAdmins,
+  removeStoredCompanyAdminsKey,
+} from "./companyAdminHelpers";
 
 /**
  * Default fallback companies used if database is empty initially.
@@ -45,7 +50,7 @@ const DEFAULT_COMPANIES = [
 
 const Company = () => {
   const dispatch = useDispatch();
-  const { companyList, loading } = useSelector(
+  const { companyList } = useSelector(
     (state) => state?.company || {}
   );
 
@@ -61,13 +66,16 @@ const Company = () => {
   const [openEditModal, setOpenEditModal] = useState(false);
   const [openDeleteModal, setOpenDeleteModal] = useState(false);
   const [openVehicleModal, setOpenVehicleModal] = useState(false);
+  const [openAdminsModal, setOpenAdminsModal] = useState(false);
 
   // Popover state for remaining vehicles
   const [popoverData, setPopoverData] = useState(null);
 
-  // Selected item for edit or delete
+  // Selected item for edit, delete, vehicles, or admins
   const [selectedCompany, setSelectedCompany] = useState(null);
   const [vehicleCompany, setVehicleCompany] = useState(null);
+  const [adminsCompany, setAdminsCompany] = useState(null);
+  const [adminsRefreshTick, setAdminsRefreshTick] = useState(0);
   const [companyVehiclesMap, setCompanyVehiclesMap] = useState({}); // { [companyId]: [vehicles] }
   const [deleteLoading, setDeleteLoading] = useState(false);
 
@@ -199,6 +207,16 @@ const Company = () => {
     setOpenVehicleModal(true);
   }, []);
 
+  // Handler: Open company admins modal (company === null opens All Admins view)
+  const handleOpenAdmins = useCallback((company = null) => {
+    setAdminsCompany(company);
+    setOpenAdminsModal(true);
+  }, []);
+
+  const handleAdminsUpdated = useCallback(() => {
+    setAdminsRefreshTick((t) => t + 1);
+  }, []);
+
   // Handler: Show popover with all vehicles assigned to this company
   const handleShowAllVehiclesPopup = useCallback((e, company, allVehicles) => {
     e.stopPropagation();
@@ -226,12 +244,9 @@ const Company = () => {
   }, []);
 
   // Handler: Update vehicles after changes in modal
-  const handleVehiclesUpdated = useCallback(
-    (companyId) => {
-      fetchAllMappings();
-    },
-    [fetchAllMappings]
-  );
+  const handleVehiclesUpdated = useCallback(() => {
+    fetchAllMappings();
+  }, [fetchAllMappings]);
 
   // Handler: Confirm delete
   const handleConfirmDelete = async () => {
@@ -249,6 +264,7 @@ const Company = () => {
         toast.success(
           `Company "${selectedCompany.company_name}" deleted successfully!`
         );
+        removeStoredCompanyAdminsKey(selectedCompany.id);
         // Optimistically remove from local state
         setCompanies((prev) => prev.filter((c) => c.id !== selectedCompany.id));
         setOpenDeleteModal(false);
@@ -280,10 +296,15 @@ const Company = () => {
         company_name: newCompany.company_name,
         company_email: newCompany.company_email,
         status: newCompany.status ?? 1,
+        admins: newCompany.admins || [],
+        admin_name: newCompany.admin_name || "",
+        admin_email: newCompany.admin_email || "",
+        admin_phone: newCompany.admin_phone || "",
         raw: newCompany,
       },
       ...prev,
     ]);
+    setAdminsRefreshTick((t) => t + 1);
   };
 
   // Optimistic handler: Update Company
@@ -296,26 +317,34 @@ const Company = () => {
             company_name: updated.company_name,
             company_email: updated.company_email,
             status: updated.status !== undefined ? updated.status : c.status,
+            admins: updated.admins || c.admins || [],
+            admin_name: updated.admin_name ?? c.admin_name,
+            admin_email: updated.admin_email ?? c.admin_email,
+            admin_phone: updated.admin_phone ?? c.admin_phone,
             raw: { ...c.raw, ...updated },
           }
           : c
       )
     );
+    setAdminsRefreshTick((t) => t + 1);
   };
 
   /**
    * Row Data for AG Grid
    */
   const rowData = useMemo(() => {
+    // eslint-disable-next-line no-unused-vars
+    const _tick = adminsRefreshTick;
     return companies.map((c) => ({
       id: c.id,
       company_name: c.company_name,
       company_email: c.company_email,
       vehicles: companyVehiclesMap[c.id] || [],
+      adminCount: getStoredCompanyAdmins(c.id).length,
       status: c.status === 1,
       raw: c,
     }));
-  }, [companies, companyVehiclesMap]);
+  }, [companies, companyVehiclesMap, adminsRefreshTick]);
 
   /**
    * Column Definitions for AG Grid
@@ -328,8 +357,9 @@ const Company = () => {
         headerName: "COMPANY NAME",
         sortable: true,
         filter: true,
-        minWidth: 190,
-        flex: 1.2,
+        minWidth: 115,
+        flex: 0.85,
+        cellStyle: { paddingLeft: "12px", paddingRight: "8px" },
         cellRenderer: (params) => {
           const val = params?.value;
           return (
@@ -349,8 +379,9 @@ const Company = () => {
         headerName: "COMPANY EMAIL",
         sortable: true,
         filter: true,
-        minWidth: 200,
-        flex: 1.2,
+        minWidth: 140,
+        flex: 0.95,
+        cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
         cellRenderer: (params) => {
           const email = params?.value;
           if (!email || email === "—") {
@@ -375,8 +406,9 @@ const Company = () => {
         headerName: "VEHICLES",
         sortable: false,
         filter: true,
-        minWidth: 220,
-        flex: 1.5,
+        minWidth: 160,
+        flex: 0.9,
+        cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
         cellRenderer: (params) => {
           const item = params?.data?.raw || params?.data;
           const vehicles = params?.value || [];
@@ -394,7 +426,7 @@ const Company = () => {
           const firstVehicle = vehicles[0];
 
           return (
-            <div className="flex items-center gap-2 h-full py-1">
+            <div className="flex items-center gap-1.5 h-full py-1">
               {/* Show 1st vehicle */}
               <span
                 className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300 shadow-2xs uppercase tracking-wide hover:bg-slate-200 transition-colors cursor-default"
@@ -425,46 +457,58 @@ const Company = () => {
         headerName: "STATUS",
         sortable: true,
         filter: false,
-        minWidth: 140,
-        flex: 0.8,
+        minWidth: 138,
+        flex: 0.7,
+        cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
         cellRenderer: StatusToggleRendererCompany,
       },
       {
         headerName: "ACTIONS",
         field: "actions",
-        minWidth: 320,
-        flex: 1.5,
+        minWidth: 375,
+        flex: 2.4,
         sortable: false,
         filter: false,
+        cellStyle: { paddingLeft: "8px", paddingRight: "10px" },
         cellRenderer: (params) => {
           const item = params?.data?.raw || params?.data;
+          const adminCount = params?.data?.adminCount || 0;
           return (
-            <div className="flex items-center gap-2.5 h-full py-1 pr-6">
+            <div className="flex items-center gap-1.5 h-full py-1 whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => handleOpenVehicles(item)}
                 title="Manage / Add Vehicle to Company"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border border-[#16a34a] text-[#16a34a] bg-white hover:bg-[#16a34a] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-[#16a34a] text-[#16a34a] bg-white hover:bg-[#16a34a] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
               >
-                <MdDirectionsCar className="text-base" />
+                <MdDirectionsCar className="text-sm" />
                 Add Vehicle
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenAdmins(item)}
+                title="Manage Company Admins"
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-[#7c3aed] text-[#7c3aed] bg-white hover:bg-[#7c3aed] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
+              >
+                <MdAdminPanelSettings className="text-sm" />
+                <span>Admins{adminCount > 0 ? ` (${adminCount})` : ""}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleOpenEdit(item)}
                 title="Edit Company"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border border-[#536EFF] text-[#536EFF] bg-white hover:bg-[#536EFF] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-[#536EFF] text-[#536EFF] bg-white hover:bg-[#536EFF] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
               >
-                <BiSolidMessageSquareEdit className="text-base" />
+                <BiSolidMessageSquareEdit className="text-sm" />
                 Edit
               </button>
               <button
                 type="button"
                 onClick={() => handleOpenDelete(item)}
                 title="Delete Company"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border border-[#bf0300] text-[#bf0300] bg-white hover:bg-[#bf0300] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-[#bf0300] text-[#bf0300] bg-white hover:bg-[#bf0300] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
               >
-                <MdDelete className="text-base" />
+                <MdDelete className="text-sm" />
                 Delete
               </button>
             </div>
@@ -472,7 +516,7 @@ const Company = () => {
         },
       },
     ],
-    [handleOpenEdit, handleOpenDelete, handleOpenVehicles, handleShowAllVehiclesPopup]
+    [handleOpenEdit, handleOpenDelete, handleOpenVehicles, handleOpenAdmins, handleShowAllVehiclesPopup]
   );
 
   return (
@@ -586,6 +630,20 @@ const Company = () => {
           }}
           company={vehicleCompany}
           onVehiclesUpdated={handleVehiclesUpdated}
+        />
+      )}
+
+      {/* 4.5 Company Admins Management Modal */}
+      {openAdminsModal && (
+        <CompanyAdminsModal
+          isOpen={openAdminsModal}
+          onClose={() => {
+            setOpenAdminsModal(false);
+            setAdminsCompany(null);
+          }}
+          company={adminsCompany}
+          companies={companies}
+          onAdminsUpdated={handleAdminsUpdated}
         />
       )}
 
