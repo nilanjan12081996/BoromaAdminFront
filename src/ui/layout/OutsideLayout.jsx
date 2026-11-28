@@ -4,10 +4,10 @@ import { useDispatch } from "react-redux";
 import { Outlet, useNavigate } from "react-router-dom";
 import { getSubdomain } from "../../Reducer/AuthSlice";
 import { DomainReplace } from "../../utils/domainReplace";
+import { getDecryptedToken } from "../../utils/Tokenutils";
 
 const OutsideLayout = () => {
-  const token = sessionStorage.getItem("boroma_admin_token");
-  const parseToken = token ? JSON.parse(token)?.token : null;
+  const parseToken = getDecryptedToken();
   const nevigate = useNavigate();
   // useEffect(() => {
   //   if (parseToken !== null || parseToken !== null) {

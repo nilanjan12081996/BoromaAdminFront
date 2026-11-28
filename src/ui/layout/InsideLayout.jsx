@@ -6,11 +6,11 @@ import Sidebar from "../layout/Sidebar";
 import { useSelector } from "react-redux";
 import { useDispatch } from "react-redux";
 import { getSubdomain } from "../../Reducer/AuthSlice";
+import { getDecryptedToken } from "../../utils/Tokenutils";
 
 const InsideLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const token = sessionStorage.getItem("boroma_admin_token");
-  const parseToken = token ? JSON.parse(token)?.token : null;
+  const parseToken = getDecryptedToken();
   const nevigate = useNavigate();
 
   return (

@@ -1,17 +1,12 @@
 import axios from 'axios';
+import { getDecryptedToken } from '../utils/Tokenutils';
 
 const nodeApi = axios.create({
   baseURL: import.meta.env.VITE_NODE_API_BASE_URL || 'http://localhost:5000/api',
 });
 
 nodeApi.interceptors.request.use((req) => {
-  let userTokenData;
-  try {
-    userTokenData = JSON.parse(sessionStorage.getItem('boroma_admin_token'));
-  } catch (error) {
-    userTokenData = null;
-  }
-  const token = userTokenData && userTokenData.token ? userTokenData.token : null;
+  const token = getDecryptedToken();
 
   if (req.data instanceof FormData) {
     delete req.headers['Content-Type'];

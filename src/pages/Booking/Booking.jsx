@@ -14,7 +14,8 @@ import {
   HiOutlinePhone,
   HiOutlineCalendar,
   HiOutlineLocationMarker,
-  HiOutlineBell,
+  HiOutlineClipboardCheck,
+  HiOutlineClock,
 } from "react-icons/hi";
 import {
   MdAirlineSeatReclineExtra,
@@ -29,10 +30,12 @@ import {
   getAllBookings,
   deleteBooking,
 } from "../../Reducer/BookingSlice";
+import nodeApi from "../../store/nodeApi";
 
 import CreateBookingModal from "./CreateBookingModal";
 import EditBookingModal from "./EditBookingModal";
 import DeleteBookingModal from "./DeleteBookingModal";
+import AllotmentModal from "./AllotmentModal";
 import BookingStatusToggle from "./BookingStatusToggle";
 
 const Booking = () => {
@@ -46,15 +49,40 @@ const Booking = () => {
   const [openCreateModal, setOpenCreateModal] = useState(false);
   const [openEditModal, setOpenEditModal] = useState(false);
   const [openDeleteModal, setOpenDeleteModal] = useState(false);
+  const [openAllotmentModal, setOpenAllotmentModal] = useState(false);
+
+  // Assigned transports map keyed by booking_id (fetched from GET /api/booking-assign/get)
+  const [allotmentsMap, setAllotmentsMap] = useState({});
 
   // Selected booking for actions
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
-  // Fetch all bookings on mount
+  // Fetch all assigned transports from backend
+  const fetchAllotments = useCallback(async () => {
+    try {
+      const res = await nodeApi.get("/booking-assign/get");
+      const list = Array.isArray(res?.data?.data) ? res.data.data : [];
+      const map = {};
+      list.forEach((assignment) => {
+        if (assignment && assignment.booking_id !== undefined && assignment.booking_id !== null) {
+          // Backend orders by id DESC, so keep the latest record per booking_id
+          if (!map[assignment.booking_id]) {
+            map[assignment.booking_id] = assignment;
+          }
+        }
+      });
+      setAllotmentsMap(map);
+    } catch (err) {
+      console.error("Error fetching assigned transports:", err);
+    }
+  }, []);
+
+  // Fetch all bookings and allotments on mount
   useEffect(() => {
     dispatch(getAllBookings());
-  }, [dispatch]);
+    fetchAllotments();
+  }, [dispatch, fetchAllotments]);
 
   // Action handlers
   const handleOpenCreate = useCallback(() => {
@@ -71,11 +99,24 @@ const Booking = () => {
     setOpenDeleteModal(true);
   }, []);
 
-  const handleAlert = useCallback((item) => {
-    const bookingIdentifier = item?.booking_id || (item?.id ? `#${item.id}` : "");
-    const guest = item?.guest_name ? ` for ${item.guest_name}` : "";
-    toast.info(`Alert: Booking ${bookingIdentifier}${guest}`);
+  const handleAllotment = useCallback((item) => {
+    setSelectedBooking(item);
+    setOpenAllotmentModal(true);
   }, []);
+
+  const handleAllotmentSaved = useCallback(
+    (savedAssignment) => {
+      if (savedAssignment && savedAssignment.booking_id) {
+        setAllotmentsMap((prev) => ({
+          ...prev,
+          [savedAssignment.booking_id]: savedAssignment,
+        }));
+      }
+      fetchAllotments();
+      dispatch(getAllBookings());
+    },
+    [dispatch, fetchAllotments]
+  );
 
   const handleConfirmDelete = async () => {
     if (!selectedBooking?.id) return;
@@ -103,7 +144,7 @@ const Booking = () => {
   const stats = useMemo(() => {
     const list = Array.isArray(bookings) ? bookings : [];
     const total = list.length;
-    const active = list.filter((b) => Number(b.status) === 1).length;
+    const active = list.filter((b) => Number(b.status) !== 0).length;
     return { total, active };
   }, [bookings]);
 
@@ -132,6 +173,12 @@ const Booking = () => {
         (typeof b.transport_type === "string" && isNaN(Number(b.transport_type)) ? b.transport_type : null) ||
         "—";
 
+      const savedAllotment = allotmentsMap[b.id] || b.allotment || null;
+      const isAllotted = savedAllotment
+        ? Number(savedAllotment.status ?? savedAllotment.is_allot) === 1 ||
+          savedAllotment.is_allot === true
+        : Number(b.is_allot) === 1 || b.is_allot === true;
+
       return {
         id: b.id,
         booking_id: b.booking_id || `BK-${b.id}`,
@@ -148,7 +195,10 @@ const Booking = () => {
         car_type_id: b.vehicle_type || b.car_type || vehicleTypeObj.id,
         transport_type: transportTypeName,
         transport_type_id: b.transport_type || transportTypeObj.id,
-        status: Number(b.status) === 1,
+        is_allot: isAllotted,
+        allotment_status: isAllotted ? "Allotted" : "Not Allotted",
+        allotment_data: savedAllotment,
+        status: Number(b.status) !== 0,
         raw: {
           ...b,
           guest_name: guestName,
@@ -165,10 +215,12 @@ const Booking = () => {
           transport_type_name: transportTypeName,
           vehicleType: vehicleTypeObj,
           transportType: transportTypeObj,
+          allotment: savedAllotment,
+          is_allot: isAllotted ? 1 : 0,
         },
       };
     });
-  }, [bookings]);
+  }, [bookings, allotmentsMap]);
 
   // Column Definitions
   const columnDefs = useMemo(
@@ -397,7 +449,46 @@ const Booking = () => {
         },
       },
 
-      // 9. Status
+      // 9. Allotment Status
+      {
+        field: "allotment_status",
+        headerName: "ALLOTMENT",
+        sortable: true,
+        filter: true,
+        minWidth: 140,
+        flex: 0.95,
+        cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
+        cellRenderer: (params) => {
+          const isAllotted = Boolean(params?.data?.is_allot);
+          const allotData = params?.data?.allotment_data;
+          const vehicleNo = allotData?.vehicle?.vehicle_no;
+          const transLabel = allotData?.transport_type || allotData?.transport_type_name;
+          const detailText = [vehicleNo, transLabel].filter(Boolean).join(" • ");
+          const tooltip = isAllotted && detailText
+            ? `Allotted: ${detailText}`
+            : isAllotted
+            ? "Allotted"
+            : "Not allotted yet";
+
+          return (
+            <div className="flex items-center h-full py-1" title={tooltip}>
+              {isAllotted ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-50 text-green-700 border border-green-200 whitespace-nowrap">
+                  <MdCheckCircle className="text-xs shrink-0" />
+                  Allotted
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+                  <HiOutlineClock className="text-xs shrink-0" />
+                  Not Allotted
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+
+      // 10. Status
       {
         field: "status",
         headerName: "STATUS",
@@ -413,8 +504,8 @@ const Booking = () => {
       {
         headerName: "ACTIONS",
         field: "actions",
-        minWidth: 230,
-        flex: 1.2,
+        minWidth: 265,
+        flex: 1.35,
         sortable: false,
         filter: false,
         cellStyle: { paddingLeft: "8px", paddingRight: "10px" },
@@ -424,15 +515,15 @@ const Booking = () => {
             : params?.data;
           return (
             <div className="flex items-center gap-1.5 h-full py-1 whitespace-nowrap">
-              {/* Alert Booking */}
+              {/* Booking Allotment */}
               <button
                 type="button"
-                onClick={() => handleAlert(item)}
-                title="Trigger Booking Alert"
+                onClick={() => handleAllotment(item)}
+                title="Booking Allotment"
                 className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-amber-500 text-amber-600 bg-white hover:bg-amber-500 hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
               >
-                <HiOutlineBell className="text-sm" />
-                Alert
+                <HiOutlineClipboardCheck className="text-sm" />
+                Allotment
               </button>
 
               {/* Edit Booking */}
@@ -461,7 +552,7 @@ const Booking = () => {
         },
       },
     ],
-    [handleOpenEdit, handleOpenDelete, handleAlert]
+    [handleOpenEdit, handleOpenDelete, handleAllotment]
   );
 
   return (
@@ -590,6 +681,24 @@ const Booking = () => {
           booking={selectedBooking}
           onConfirm={handleConfirmDelete}
           loading={deleteLoading}
+        />
+      )}
+
+      {/* 4. Booking Allotment Modal (Create / View & Update Existing Allotment) */}
+      {openAllotmentModal && (
+        <AllotmentModal
+          isOpen={openAllotmentModal}
+          onClose={() => {
+            setOpenAllotmentModal(false);
+            setSelectedBooking(null);
+          }}
+          booking={selectedBooking}
+          existingAllotment={
+            selectedBooking
+              ? allotmentsMap[selectedBooking.id] || selectedBooking.allotment || null
+              : null
+          }
+          onAllotmentSaved={handleAllotmentSaved}
         />
       )}
     </div>

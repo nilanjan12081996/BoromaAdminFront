@@ -3,6 +3,7 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import errorHandler from "../store/ErrorHandler";
 
 import api from "../store/Api";
+import { saveEncryptedToken, removeEncryptedToken } from "../utils/Tokenutils";
 
 export const login = createAsyncThunk(
     'auth/login',
@@ -185,7 +186,7 @@ const AuthSlice = createSlice(
                 state.currentUser = {};
                 state.message = null;
                 state.error = null;
-                sessionStorage.removeItem('boroma_admin_token');
+                removeEncryptedToken();
                 localStorage.removeItem('user_role_id');
                 localStorage.removeItem('user_short_name');
                 localStorage.removeItem('user_role');
@@ -254,10 +255,9 @@ const AuthSlice = createSlice(
 
                     state.currentUser = user;
 
-                    sessionStorage.setItem(
-                        'boroma_admin_token',
-                        JSON.stringify({ token: token })
-                    );
+                    if (token) {
+                        saveEncryptedToken(token);
+                    }
 
                     if (role) {
                         sessionStorage.setItem("role", role);
