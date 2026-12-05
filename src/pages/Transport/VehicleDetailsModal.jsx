@@ -195,7 +195,7 @@ const saveLocalVehicleDocs = (vId, docKey, docData) => {
   }
 };
 
-const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
+const VehicleDetailsModal = ({ isOpen, onClose, vehicle, onDocumentsUpdated }) => {
   // Documents state (holds 6 standard document rows)
   const [documents, setDocuments] = useState(getDefaultDocuments);
   const [loadingDocs, setLoadingDocs] = useState(false);
@@ -507,6 +507,7 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
       await nodeApi.patch(cfg.togglePath(doc.id));
       toast.success(`"${doc.type}" status updated!`);
       if (vehicleId) await fetchAllDocuments(vehicleId);
+      if (onDocumentsUpdated) onDocumentsUpdated();
     } catch (err) {
       console.error("Toggle status error:", err);
       const msg = err.response?.data?.message || err.message || "Failed to toggle status";
@@ -643,6 +644,7 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
 
       setOpenAddDocModal(false);
       await fetchAllDocuments(vehicleId);
+      if (apiSuccess && onDocumentsUpdated) onDocumentsUpdated();
     } catch (err) {
       console.error("Save document error:", err);
       const msg =
@@ -732,6 +734,7 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
 
       setEditingDoc(null);
       if (vehicleId) await fetchAllDocuments(vehicleId);
+      if (apiSuccess && onDocumentsUpdated) onDocumentsUpdated();
     } catch (err) {
       console.error("Update document error:", err);
       const msg =
@@ -757,6 +760,7 @@ const VehicleDetailsModal = ({ isOpen, onClose, vehicle }) => {
         await nodeApi.delete(cfg.deletePath(docId));
         toast.success(`"${cfg.type}" deleted successfully!`);
         if (vehicleId) await fetchAllDocuments(vehicleId);
+        if (onDocumentsUpdated) onDocumentsUpdated();
       } catch (err) {
         console.warn("Delete document error on backend:", err);
         const errMsg = err.response?.data?.message || err.message || `Failed to delete ${cfg.type}`;

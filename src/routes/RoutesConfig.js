@@ -1,4 +1,5 @@
 import React from 'react';
+import { Navigate } from 'react-router-dom';
 const Login = React.lazy(() => import('../pages/Auth/Login/Login'));
 import InsideLayout from '../ui/layout/InsideLayout';
 import OutsideLayout from '../ui/layout/OutsideLayout';
@@ -41,11 +42,13 @@ import ManageCategory from '../pages/CategoryManagement/ManageCategory.jsx';
 import ManageSubCategory from '../pages/SubcategoryManagment/ManageSubCategory.jsx';
 import VehicleManagement from '../pages/VehicleManagement/VehicleManagement.jsx';
 import Transport from '../pages/Transport/Transport.jsx';
+import VehicleDocumentsPage from '../pages/Transport/VehicleDocumentsPage.jsx';
 import Company from '../pages/Company/Company.jsx';
 import Driver from '../pages/Driver/Driver.jsx';
 
 import Finance from '../pages/Finance/Finance.jsx';
 import Booking from '../pages/Booking/Booking.jsx';
+import BookingAllotment from '../pages/Booking/BookingAllotment.jsx';
 import AddSidebar from '../pages/SidebarManagement/AddSidebar.jsx';
 import AddSubSidebar from '../pages/SidebarManagement/AddSubSidebar.jsx';
 
@@ -115,7 +118,18 @@ const allRoutes = [
     ],
   },
 
-  
+  {
+    path: '/booking/allotment/:id',
+    element: <InsideLayout />,
+    children: [
+      {
+        index: true,
+        element: <BookingAllotment />,
+      },
+    ],
+  },
+
+
 
   {
     path: '/category',
@@ -137,7 +151,7 @@ const allRoutes = [
       },
     ],
   },
-   {
+  {
     path: '/sub-category-management',
     element: <InsideLayout />,
     children: [
@@ -153,7 +167,7 @@ const allRoutes = [
     children: [
       {
         index: true,
-        element: <VehicleManagement/>,
+        element: <VehicleManagement />,
       },
     ],
   },
@@ -174,6 +188,26 @@ const allRoutes = [
       {
         index: true,
         element: <Transport />,
+      },
+    ],
+  },
+  {
+    path: '/papers',
+    element: <InsideLayout />,
+    children: [
+      {
+        index: true,
+        element: <VehicleDocumentsPage />,
+      },
+    ],
+  },
+  {
+    path: '/transport/documents',
+    element: <InsideLayout />,
+    children: [
+      {
+        index: true,
+        element: <VehicleDocumentsPage />,
       },
     ],
   },
@@ -558,7 +592,7 @@ const allRoutes = [
 
   {
     path: '*',
-    element: 'Outside page not found',
+    element: <Navigate to="/" replace />,
   },
 ];
 export default allRoutes;

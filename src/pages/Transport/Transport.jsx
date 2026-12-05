@@ -16,13 +16,14 @@ import {
 } from "react-icons/md";
 import { CgAdd } from "react-icons/cg";
 import { BsEye } from "react-icons/bs";
-import { HiOutlineSearch } from "react-icons/hi";
+import { HiOutlineSearch, HiOutlineDocumentReport } from "react-icons/hi";
 import { useDispatch, useSelector } from "react-redux";
 
 import {
   getAllVehicleInfo,
   deleteVehicleInfo,
   toggleVehicleInfoStatus,
+  getVehiclesDocumentsSummary,
 } from "../../Reducer/VehicleInfoSlice";
 import { getCategory } from "../../Reducer/CategorySlice";
 
@@ -32,6 +33,7 @@ import DeleteVehicleModal from "./DeleteVehicleModal";
 import ViewVehicleImagesModal from "./ViewVehicleImagesModal";
 import StatusToggleRenderVehicle from "./StatusToggleRenderVehicle";
 import VehicleDetailsModal from "./VehicleDetailsModal";
+import VehicleDocumentsList from "./VehicleDocumentsList";
 
 const baseURL = import.meta.env.VITE_NODE_API_BASE_URL
   ? import.meta.env.VITE_NODE_API_BASE_URL.replace(/\/api\/?$/, "")
@@ -762,7 +764,7 @@ const Transport = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
-              {/* View Switcher (Cards vs Table) */}
+              {/* View Switcher (Cards vs Table vs Documents List) */}
               <div className="inline-flex items-center p-1 bg-gray-100 rounded-lg border border-gray-200">
                 <button
                   type="button"
@@ -788,12 +790,29 @@ const Transport = () => {
                   <MdViewList className="text-base" />
                   Table
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("documents")}
+                  title="Complete Vehicle Papers & Compliance Listing"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer ${viewMode === "documents"
+                      ? "bg-[#0a2351] text-white shadow-xs"
+                      : "text-gray-600 hover:text-gray-900"
+                    }`}
+                >
+                  <HiOutlineDocumentReport className="text-base" />
+                  Documents List
+                </button>
               </div>
 
               {/* Refresh button */}
               <button
                 type="button"
-                onClick={() => dispatch(getAllVehicleInfo())}
+                onClick={() => {
+                  dispatch(getAllVehicleInfo());
+                  if (viewMode === "documents") {
+                    dispatch(getVehiclesDocumentsSummary());
+                  }
+                }}
                 title="Refresh fleet list"
                 className="p-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition cursor-pointer"
               >
@@ -811,7 +830,8 @@ const Transport = () => {
             </div>
           </div>
 
-          {/* Search & Filter Bar */}
+          {/* Search & Filter Bar (for Cards & Table views) */}
+          {viewMode !== "documents" && (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-6 bg-gray-50/70 p-3 rounded-xl border border-gray-100">
             <div className="flex-1 max-w-md">
               <TextInput
@@ -880,6 +900,7 @@ const Transport = () => {
               )}
             </div>
           </div>
+          )}
 
           {/* VIEW 1: CARDS GRID VIEW (Default as requested by user) */}
           {viewMode === "cards" && (
@@ -1144,6 +1165,9 @@ const Transport = () => {
               />
             </div>
           )}
+
+          {/* VIEW 3: COMPLETE VEHICLE DOCUMENTS COMPLIANCE LISTING */}
+          {viewMode === "documents" && <VehicleDocumentsList />}
         </div>
       </div>
 

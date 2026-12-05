@@ -1,17 +1,16 @@
-import { useEffect, useState } from "react";
-import { Suspense } from "react";
-import { Outlet, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Navigate, Outlet } from "react-router-dom";
 import Header from "../layout/header";
 import Sidebar from "../layout/Sidebar";
-import { useSelector } from "react-redux";
-import { useDispatch } from "react-redux";
-import { getSubdomain } from "../../Reducer/AuthSlice";
 import { getDecryptedToken } from "../../utils/Tokenutils";
 
 const InsideLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const parseToken = getDecryptedToken();
-  const nevigate = useNavigate();
+  const token = getDecryptedToken();
+
+  if (!token) {
+    return <Navigate to="/" replace />;
+  }
 
   return (
     <>

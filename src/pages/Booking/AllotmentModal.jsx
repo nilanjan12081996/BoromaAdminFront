@@ -13,9 +13,12 @@ const AllotmentModal = ({
   onAllotmentSaved,
 }) => {
   const [submitting, setSubmitting] = useState(false);
-  const [loadingData, setLoadingData] = useState(false);
+  const [loadingTransportTypes, setLoadingTransportTypes] = useState(false);
+  const [loadingVehicles, setLoadingVehicles] = useState(false);
+  const [loadingDrivers, setLoadingDrivers] = useState(false);
   const [transportTypes, setTransportTypes] = useState([]);
   const [availableVehicles, setAvailableVehicles] = useState([]);
+  const [availableDrivers, setAvailableDrivers] = useState([]);
   const [savedAssignment, setSavedAssignment] = useState(null);
 
   const isPreviouslyAllotted = Boolean(savedAssignment);
@@ -31,151 +34,274 @@ const AllotmentModal = ({
     defaultValues: {
       transport_type: "",
       transport_id: "",
+      driver_id: "",
       is_allot: true,
     },
   });
 
   const selectedTransportType = watch("transport_type");
   const selectedTransportId = watch("transport_id");
+  const selectedDriverId = watch("driver_id");
   const isAllotValue = watch("is_allot");
 
-  // Fetch available transports, transport type categories, and any existing allotment for this booking
+  // Initialize form from existingAllotment prop when modal opens (no /by-booking API call)
+  useEffect(() => {
+    if (!isOpen || !booking?.id) return;
+
+    const existing =
+      existingAllotment &&
+      (existingAllotment.transport_id || existingAllotment.driver_id)
+        ? existingAllotment
+        : null;
+
+    setSavedAssignment(existing);
+
+    if (existing) {
+      reset({
+        transport_type: existing.transport_type
+          ? String(existing.transport_type).trim()
+          : "",
+        transport_id: existing.transport_id
+          ? String(existing.transport_id)
+          : "",
+        driver_id: existing.driver_id ? String(existing.driver_id) : "",
+        is_allot:
+          existing.status !== undefined
+            ? Number(existing.status) === 1
+            : true,
+      });
+    } else {
+      reset({
+        transport_type: "",
+        transport_id: "",
+        driver_id: "",
+        is_allot: true,
+      });
+    }
+  }, [isOpen, booking, existingAllotment, reset]);
+
+  // 1. Separate API hit for Transport Type dropdown
   useEffect(() => {
     if (!isOpen || !booking?.id) return;
 
     let isMounted = true;
-    setLoadingData(true);
+    setLoadingTransportTypes(true);
 
-    const loadAllotmentData = async () => {
+    const extractTransportItems = (payload) => {
+      const container = payload?.data ?? payload ?? {};
+      if (Array.isArray(container)) {
+        return container.filter((item) => {
+          const s = String(item?.short_name || "")
+            .toLowerCase()
+            .replace(/[\s-]+/g, "_")
+            .trim();
+          return !s || s === "transport_type" || s === "transport_types";
+        });
+      }
+      if (container && typeof container === "object") {
+        const direct =
+          container.Transport_Type ||
+          container.transport_type ||
+          container.Transport_Types ||
+          container.transport_types;
+        if (Array.isArray(direct) && direct.length > 0) {
+          return direct;
+        }
+        for (const [key, val] of Object.entries(container)) {
+          const normKey = key.toLowerCase().replace(/[\s-]+/g, "_").trim();
+          if (
+            (normKey === "transport_type" || normKey === "transport_types") &&
+            Array.isArray(val)
+          ) {
+            return val;
+          }
+        }
+      }
+      return [];
+    };
+
+    const fetchTransportTypes = async () => {
       try {
-        // 1. Fetch categories, available transports, and existing assignment in parallel
-        const [catRes, availRes, existingRes] = await Promise.allSettled([
-          nodeApi.get("/category/by-short-name"),
-          nodeApi.get("/booking-assign/available-transports"),
-          nodeApi.get(`/booking-assign/by-booking/${booking.id}`),
-        ]);
+        let rawTransports = [];
+
+        try {
+          const catRes = await nodeApi.get("/category/by-short-name");
+          if (!isMounted) return;
+          rawTransports = extractTransportItems(catRes?.data);
+        } catch (err) {
+          console.warn("by-short-name failed for transport types:", err);
+        }
+
+        if (rawTransports.length === 0) {
+          try {
+            const ttRes = await nodeApi.get("/category/transport-types");
+            if (!isMounted) return;
+            rawTransports = extractTransportItems(ttRes?.data);
+          } catch {
+            // Try /category/get as a final fallback
+            try {
+              const allCatRes = await nodeApi.get("/category/get");
+              if (!isMounted) return;
+              rawTransports = extractTransportItems(allCatRes?.data);
+            } catch (err3) {
+              console.warn("Fallback transport type fetch failed:", err3);
+            }
+          }
+        }
 
         if (!isMounted) return;
-
-        // Parse available vehicles from GET /api/booking-assign/available-transports
-        const vehiclesList =
-          availRes.status === "fulfilled" &&
-            Array.isArray(availRes.value?.data?.data)
-            ? availRes.value.data.data
-            : [];
-
-        // Parse Transport_Type categories + any distinct transport_type on vehicles
-        const groups =
-          catRes.status === "fulfilled" ? catRes.value?.data?.data || {} : {};
-        const rawTransports =
-          groups.Transport_Type || groups.transport_type || [];
 
         const transportLabelSet = new Map();
         if (Array.isArray(rawTransports)) {
           rawTransports.forEach((c) => {
-            const label = (c.category_name || c.short_name || "").trim();
+            const label =
+              typeof c === "string"
+                ? c.trim()
+                : String(
+                    c?.category_name || c?.name || c?.label || c?.short_name || ""
+                  ).trim();
             if (label && !transportLabelSet.has(label.toLowerCase())) {
               transportLabelSet.set(label.toLowerCase(), {
-                id: c.id,
+                id: (typeof c === "object" && c?.id) || label,
                 value: label,
                 label,
               });
             }
           });
         }
-        vehiclesList.forEach((v) => {
-          const label = (v.transport_type || "").trim();
-          if (label && !transportLabelSet.has(label.toLowerCase())) {
-            transportLabelSet.set(label.toLowerCase(), {
-              id: label,
-              value: label,
-              label,
-            });
-          }
-        });
 
-        const parsedTransports = Array.from(transportLabelSet.values());
-
-        // Parse existing assignment from GET /api/booking-assign/by-booking/:booking_id
-        let existing = null;
-        if (
-          existingRes.status === "fulfilled" &&
-          existingRes.value?.data?.success &&
-          existingRes.value?.data?.data
-        ) {
-          existing = existingRes.value.data.data;
-        } else if (existingAllotment && existingAllotment.transport_id) {
-          existing = existingAllotment;
-        }
-
-        setTransportTypes(parsedTransports);
-        setAvailableVehicles(vehiclesList);
-        setSavedAssignment(existing);
-
-        // Pre-fill form if existing allotment exists, otherwise reset clean
-        if (existing) {
-          const assignedVehicle = vehiclesList.find(
-            (v) => String(v.transport_id) === String(existing.transport_id)
-          );
-
-          // Resolve Transport Type label matching our dropdown options
-          const candidateTransNames = [
-            existing.transport_type,
-            assignedVehicle?.transport_type,
-          ].filter(Boolean);
-
-          let matchedTransportValue = "";
-          for (const candidate of candidateTransNames) {
-            const found = parsedTransports.find(
-              (t) => t.value.toLowerCase() === String(candidate).trim().toLowerCase()
-            );
-            if (found) {
-              matchedTransportValue = found.value;
-              break;
-            }
-          }
-          // If saved transport_type wasn't in Transport_Type categories (e.g. "Sedan"), fall back to vehicle's transport_type or keep raw value in list
-          if (!matchedTransportValue && existing.transport_type) {
-            const fallbackVal = String(existing.transport_type).trim();
-            if (fallbackVal) {
-              setTransportTypes((prev) => [
-                ...prev,
-                { id: fallbackVal, value: fallbackVal, label: fallbackVal },
-              ]);
-              matchedTransportValue = fallbackVal;
-            }
-          }
-
-          reset({
-            transport_type: matchedTransportValue || "",
-            transport_id: existing.transport_id
-              ? String(existing.transport_id)
-              : "",
-            is_allot:
-              existing.status !== undefined
-                ? Number(existing.status) === 1
-                : true,
-          });
-        } else {
-          reset({
-            transport_type: "",
-            transport_id: "",
-            is_allot: true,
-          });
-        }
+        setTransportTypes(Array.from(transportLabelSet.values()));
       } catch (err) {
-        console.error("Error loading allotment modal data:", err);
+        console.error("Error fetching transport types:", err);
+        if (isMounted) setTransportTypes([]);
       } finally {
-        if (isMounted) setLoadingData(false);
+        if (isMounted) setLoadingTransportTypes(false);
       }
     };
 
-    loadAllotmentData();
+    fetchTransportTypes();
 
     return () => {
       isMounted = false;
     };
-  }, [isOpen, booking, existingAllotment, reset]);
+  }, [isOpen, booking?.id]);
+
+  // 2. Separate API hit for Vehicle Number dropdown
+  useEffect(() => {
+    if (!isOpen || !booking?.id) return;
+
+    let isMounted = true;
+    setLoadingVehicles(true);
+
+    const fetchAvailableVehicles = async () => {
+      try {
+        const availRes = await nodeApi.get("/booking-assign/available-transports");
+        if (!isMounted) return;
+
+        const vehiclesList = Array.isArray(availRes?.data?.data)
+          ? availRes.data.data
+          : [];
+        setAvailableVehicles(vehiclesList);
+      } catch (err) {
+        console.error("Error fetching available vehicles:", err);
+        if (isMounted) setAvailableVehicles([]);
+      } finally {
+        if (isMounted) setLoadingVehicles(false);
+      }
+    };
+
+    fetchAvailableVehicles();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, booking?.id]);
+
+  // 3. Separate API hit for Available Drivers dropdown
+  useEffect(() => {
+    if (!isOpen || !booking?.id) return;
+
+    let isMounted = true;
+    setLoadingDrivers(true);
+
+    const fetchAvailableDrivers = async () => {
+      try {
+        const driverRes = await nodeApi.get("/driver/getAll", {
+          params: { status: 1, available_only: true },
+        });
+        if (!isMounted) return;
+
+        const rawDrivers =
+          driverRes?.data?.data ||
+          (Array.isArray(driverRes?.data) ? driverRes.data : []);
+        const activeDrivers = Array.isArray(rawDrivers)
+          ? rawDrivers.filter(
+              (d) => d && Number(d.status) !== 0 && d.status !== false
+            )
+          : [];
+
+        setAvailableDrivers(activeDrivers);
+      } catch (err) {
+        console.error("Error fetching available drivers:", err);
+        if (isMounted) setAvailableDrivers([]);
+      } finally {
+        if (isMounted) setLoadingDrivers(false);
+      }
+    };
+
+    fetchAvailableDrivers();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, booking?.id]);
+
+  // Merge transport types from category API with any distinct transport_type on available vehicles / saved allotment
+  const transportTypeOptions = useMemo(() => {
+    const map = new Map();
+    transportTypes.forEach((t) => {
+      const label = (t?.label || t?.value || "").trim();
+      if (label && !map.has(label.toLowerCase())) {
+        map.set(label.toLowerCase(), {
+          id: t.id || label,
+          value: t.value || label,
+          label,
+        });
+      }
+    });
+    availableVehicles.forEach((v) => {
+      const label = (v?.transport_type || "").trim();
+      if (label && !map.has(label.toLowerCase())) {
+        map.set(label.toLowerCase(), {
+          id: label,
+          value: label,
+          label,
+        });
+      }
+    });
+    if (savedAssignment?.transport_type) {
+      const label = String(savedAssignment.transport_type).trim();
+      if (label && !map.has(label.toLowerCase())) {
+        map.set(label.toLowerCase(), {
+          id: label,
+          value: label,
+          label,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [transportTypes, availableVehicles, savedAssignment]);
+
+  // Keep selected transport_type matched to exact option value casing when options load
+  useEffect(() => {
+    if (!selectedTransportType || transportTypeOptions.length === 0) return;
+    const matched = transportTypeOptions.find(
+      (t) => t.value.toLowerCase() === String(selectedTransportType).trim().toLowerCase()
+    );
+    if (matched && matched.value !== selectedTransportType) {
+      setValue("transport_type", matched.value);
+    }
+  }, [transportTypeOptions, selectedTransportType, setValue]);
 
   // Filter vehicles by selected Transport Type (falling back to all vehicles if none tagged with that type)
   const { filteredVehicles, usingFallbackAllVehicles } = useMemo(() => {
@@ -212,13 +338,41 @@ const AllotmentModal = ({
     return list;
   }, [filteredVehicles, savedAssignment]);
 
+  // Ensure previously assigned driver stays selectable even if not in active availableDrivers list
+  const driverOptions = useMemo(() => {
+    const list = [...availableDrivers];
+    if (
+      savedAssignment?.driver_id &&
+      !list.some((d) => String(d.id) === String(savedAssignment.driver_id))
+    ) {
+      list.unshift({
+        id: savedAssignment.driver_id,
+        driver_name:
+          savedAssignment.driver?.driver_name ||
+          savedAssignment.driver?.name ||
+          `Driver #${savedAssignment.driver_id}`,
+        driver_phone:
+          savedAssignment.driver?.driver_phone ||
+          savedAssignment.driver?.phone ||
+          savedAssignment.driver?.mobile ||
+          "",
+      });
+    }
+    return list;
+  }, [availableDrivers, savedAssignment]);
+
   const formatVehicleOptionLabel = (v) => {
-    const parts = [];
-    if (v.vehicle_type) parts.push(v.vehicle_type);
-    if (v.vehicle_no) parts.push(v.vehicle_no);
-    else parts.push(`Vehicle #${v.transport_id}`);
-    const base = parts.join(" — ");
-    return v.no_of_seat ? `${base} (${v.no_of_seat} Seats)` : base;
+    const vehicleNo = v.vehicle_no || `Vehicle #${v.transport_id}`;
+    const meta = [];
+    if (v.vehicle_type) meta.push(v.vehicle_type);
+    if (v.no_of_seat) meta.push(`${v.no_of_seat} Seats`);
+    return meta.length > 0 ? `${vehicleNo} — ${meta.join(" • ")}` : vehicleNo;
+  };
+
+  const formatDriverOptionLabel = (d) => {
+    const name = d.driver_name || d.name || d.full_name || `Driver #${d.id}`;
+    const phone = d.driver_phone || d.phone || d.mobile || d.phone_number;
+    return phone ? `${name} (${phone})` : name;
   };
 
   const onSubmit = async (data) => {
@@ -241,6 +395,7 @@ const AllotmentModal = ({
         booking_id: Number(booking.id),
         transport_id: finalTransportId,
         transport_type: finalTransportType,
+        driver_id: data.driver_id ? Number(data.driver_id) : null,
         is_allot: data.is_allot ? 1 : 0,
         status: data.is_allot ? 1 : 0,
       };
@@ -317,7 +472,7 @@ const AllotmentModal = ({
               <p className="text-xs text-gray-500 font-normal mt-0.5">
                 {isPreviouslyAllotted
                   ? "View or modify the existing allotment details and save changes"
-                  : "Assign transport type, vehicle, and allotment status"}
+                  : "Assign transport type, vehicle number, available driver, and allotment status"}
               </p>
             </div>
           </div>
@@ -362,7 +517,7 @@ const AllotmentModal = ({
             </div>
           </div>
 
-          {/* 3 Allotment Form Fields */}
+          {/* Allotment Form Fields */}
           <div className="space-y-4">
             {/* 1. Transport Type */}
             <div>
@@ -374,10 +529,10 @@ const AllotmentModal = ({
                     className="font-semibold text-gray-700 text-xs"
                   />
                   <span className="text-red-500">*</span>
-                  {loadingData && <Spinner size="xs" color="warning" />}
+                  {loadingTransportTypes && <Spinner size="xs" color="warning" />}
                 </div>
                 <span className="text-[10px] text-gray-400 font-medium">
-                  (Fetched from backend)
+                  ({transportTypeOptions.length} available)
                 </span>
               </div>
               <Select
@@ -406,11 +561,13 @@ const AllotmentModal = ({
                 color={errors.transport_type ? "failure" : "gray"}
               >
                 <option value="">
-                  {loadingData
+                  {loadingTransportTypes
                     ? "Loading transport types..."
-                    : "Choose Transport"}
+                    : transportTypeOptions.length === 0
+                      ? "No transport types found"
+                      : "Choose Transport"}
                 </option>
-                {transportTypes.map((type) => (
+                {transportTypeOptions.map((type) => (
                   <option key={type.id} value={type.value}>
                     {type.label}
                   </option>
@@ -423,26 +580,26 @@ const AllotmentModal = ({
               )}
             </div>
 
-            {/* 2. Vehicle Type / Available Vehicle */}
+            {/* 2. Vehicle Number */}
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <Label
-                    htmlFor="allot_vehicle_type"
-                    value="Vehicle Type"
+                    htmlFor="allot_vehicle_number"
+                    value="Vehicle Number"
                     className="font-semibold text-gray-700 text-xs"
                   />
                   <span className="text-red-500">*</span>
-                  {loadingData && <Spinner size="xs" color="warning" />}
+                  {loadingVehicles && <Spinner size="xs" color="warning" />}
                 </div>
                 <span className="text-[10px] text-gray-400 font-medium">
                   ({vehicleOptions.length} available)
                 </span>
               </div>
               <Select
-                id="allot_vehicle_type"
+                id="allot_vehicle_number"
                 {...register("transport_id", {
-                  required: "Please choose a vehicle",
+                  required: "Please choose a vehicle number",
                 })}
                 value={selectedTransportId || ""}
                 onChange={(e) => {
@@ -454,7 +611,7 @@ const AllotmentModal = ({
                       (v) => String(v.transport_id) === String(nextVehId)
                     );
                     if (picked?.transport_type) {
-                      const matched = transportTypes.find(
+                      const matched = transportTypeOptions.find(
                         (t) =>
                           t.value.toLowerCase() ===
                           picked.transport_type.trim().toLowerCase()
@@ -470,11 +627,11 @@ const AllotmentModal = ({
                 color={errors.transport_id ? "failure" : "gray"}
               >
                 <option value="">
-                  {loadingData
-                    ? "Loading available vehicles..."
+                  {loadingVehicles
+                    ? "Loading vehicle numbers..."
                     : vehicleOptions.length === 0
                       ? "No available vehicles found"
-                      : "Choose Type"}
+                      : "Choose Vehicle Number"}
                 </option>
                 {vehicleOptions.map((v) => (
                   <option key={v.transport_id} value={String(v.transport_id)}>
@@ -495,7 +652,54 @@ const AllotmentModal = ({
               )}
             </div>
 
-            {/* 3. Is Allot */}
+            {/* 3. Available Drivers */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <Label
+                    htmlFor="allot_available_drivers"
+                    value="Available Drivers"
+                    className="font-semibold text-gray-700 text-xs"
+                  />
+                  <span className="text-red-500">*</span>
+                  {loadingDrivers && <Spinner size="xs" color="warning" />}
+                </div>
+                <span className="text-[10px] text-gray-400 font-medium">
+                  ({driverOptions.length} available)
+                </span>
+              </div>
+              <Select
+                id="allot_available_drivers"
+                {...register("driver_id", {
+                  required: "Please choose a driver",
+                })}
+                value={selectedDriverId || ""}
+                onChange={(e) =>
+                  setValue("driver_id", e.target.value, { shouldValidate: true })
+                }
+                color={errors.driver_id ? "failure" : "gray"}
+              >
+                <option value="">
+                  {loadingDrivers
+                    ? "Loading available drivers..."
+                    : driverOptions.length === 0
+                      ? "No available drivers found"
+                      : "Choose Driver"}
+                </option>
+                {driverOptions.map((d) => (
+                  <option key={d.id} value={String(d.id)}>
+                    {formatDriverOptionLabel(d)}
+                  </option>
+                ))}
+              </Select>
+              {errors.driver_id && (
+                <p className="text-red-500 text-xs mt-1">
+                  {errors.driver_id.message}
+                </p>
+              )}
+            </div>
+
+            {/* 4. Is Allot */}
             <div className="p-3.5 rounded-lg border border-gray-200 bg-gray-50/70 flex items-center justify-between gap-4">
               <div>
                 <Label
@@ -552,7 +756,12 @@ const AllotmentModal = ({
           </Button>
           <Button
             type="submit"
-            disabled={submitting || loadingData}
+            disabled={
+              submitting ||
+              loadingTransportTypes ||
+              loadingVehicles ||
+              loadingDrivers
+            }
             className="bg-amber-500 hover:bg-amber-600 text-white font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm"
           >
             {submitting ? (

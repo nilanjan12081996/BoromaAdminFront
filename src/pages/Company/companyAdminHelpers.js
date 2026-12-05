@@ -159,3 +159,27 @@ export const getLinkedCompaniesForOperator = (operator, companies = []) => {
   });
 };
 
+export const isOperatorLinkedToOtherCompany = (operator, currentCompanyId) => {
+  if (!operator) return false;
+  const opId = operator.id ? Number(operator.id) : null;
+  const opEmail = (operator.email || "").trim().toLowerCase();
+
+  try {
+    return Object.keys(localStorage).some((key) => {
+      if (!key.startsWith(COMPANY_ADMIN_STORAGE_PREFIX)) return false;
+      const companyId = key.slice(COMPANY_ADMIN_STORAGE_PREFIX.length);
+      if (String(companyId) === String(currentCompanyId)) return false;
+
+      const admins = getStoredCompanyAdmins(companyId);
+      return admins.some(
+        (a) =>
+          (opId && a.operator_id && Number(a.operator_id) === opId) ||
+          (opEmail && a.admin_email && a.admin_email.toLowerCase() === opEmail)
+      );
+    });
+  } catch (e) {
+    console.warn("Failed checking operator company links:", e);
+    return false;
+  }
+};
+

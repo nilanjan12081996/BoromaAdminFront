@@ -34,7 +34,7 @@ function Header(props: {
                     <IoMdArrowForward className='text-xl text-white hover:text-black' />
                 </button>
                 {/* <!-- Hamburger Toggle BTN --> */}
-                <Link className="block flex-shrink-0" to="/">
+                <Link className="block flex-shrink-0" to="/dashboard">
                     {/* <img src={logoIcon} alt="Logo" /> */}
                     <p className='text-black text-[30px] font-medium'>Dashboard</p>
                     <span className='text-base text-[#323232]'>Welcome to <span className='text-[#bf0300] font-semibold'>BAROMA</span> Transport</span>
@@ -68,7 +68,7 @@ function Header(props: {
                         <IoMdArrowBack className='text-xl text-white hover:text-black' />
                     </button>
                     {/* <!-- Hamburger Toggle BTN --> */}
-                    <Link className="block flex-shrink-0" to="/">
+                    <Link className="block flex-shrink-0" to="/dashboard">
                         {/* <img src={logoIcon} alt="Logo" /> */}
                         <p className='text-black text-[30px] font-medium'>Dashboard</p>
                         <span className='text-base text-[#323232]'>Welcome to <span className='text-[#bf0300] font-semibold'>BAROMA</span> Transport</span>

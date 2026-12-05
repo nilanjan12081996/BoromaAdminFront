@@ -5,23 +5,27 @@ import SidebarLinkGroup from "../layout/SidebarLinkGroup";
 import { logo, smallLogo } from '../../assets/images/images';
 import { getSidebarList } from '../../Reducer/SidebarSlice';
 
+import { RxDashboard } from "../../assets/icons/index";
 import {
-  AiFillSetting,
-  AiFillTag,
-  AiFillTags,
-  BiLineChart,
-  BiUserCircle,
-  BiUserPin,
-  PiClipboardTextBold,
-  RxDashboard,
-} from "../../assets/icons/index";
-import {
-  MdClass,
-  MdSchool,
+  MdAccountBalanceWallet,
   MdAdminPanelSettings,
-  MdPayment,
+  MdBuild,
+  MdCategory,
+  MdClass,
+  MdDirectionsCar,
+  MdFactCheck,
+  MdLayers,
+  MdLocalShipping,
+  MdPeople,
+  MdReceiptLong,
+  MdSchool,
+  MdSubscriptions,
 } from 'react-icons/md';
+import { FaCalendarCheck } from 'react-icons/fa';
 import { HiOutlineOfficeBuilding } from 'react-icons/hi';
+import { RiSteering2Fill } from 'react-icons/ri';
+import { TbSubtask } from 'react-icons/tb';
+import { BiUserCircle } from 'react-icons/bi';
 import userRoles from '../../pages/utils/userRoles';
 
 interface SidebarProps {
@@ -49,6 +53,7 @@ const DEFAULT_MENU_ITEMS: MenuItem[] = [
   { id: 3, name: 'Booking', shortName: 'booking' },
   { id: 4, name: 'Maintainance', shortName: 'maintainance' },
   { id: 5, name: 'Transport', shortName: 'transport', url: '/transport' },
+  { id: 9, name: 'Vehicle Documents', shortName: 'vehicle-documents', url: '/vehicle-documents' },
   { id: 6, name: 'Driver', shortName: 'driver', url: '/driver' },
   { id: 7, name: 'Category', shortName: 'category', url: '/category' },
   { id: 8, name: 'Company', shortName: 'company', url: '/company' },
@@ -142,50 +147,49 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
     return `/${str}`;
   };
 
+  const SIDEBAR_ICON_RULES: Array<{
+    match: (key: string) => boolean;
+    Icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { match: (key) => key.includes('dash'), Icon: RxDashboard },
+    {
+      match: (key) =>
+        key.includes('finan') || key.includes('wallet') || key.includes('pay'),
+      Icon: MdAccountBalanceWallet,
+    },
+    { match: (key) => key.includes('transact'), Icon: MdReceiptLong },
+    { match: (key) => key.includes('book'), Icon: FaCalendarCheck },
+    { match: (key) => key.includes('maint'), Icon: MdBuild },
+    { match: (key) => key.includes('document') || key.includes('compliance'), Icon: MdFactCheck },
+    { match: (key) => key.includes('trans'), Icon: MdLocalShipping },
+    {
+      match: (key) => key.includes('div') || key.includes('driv'),
+      Icon: RiSteering2Fill,
+    },
+    { match: (key) => key.includes('vehic'), Icon: MdDirectionsCar },
+    {
+      match: (key) => key.includes('sub') && key.includes('cat'),
+      Icon: TbSubtask,
+    },
+    { match: (key) => key.includes('cat'), Icon: MdCategory },
+    { match: (key) => key.includes('batch'), Icon: MdClass },
+    { match: (key) => key.includes('course'), Icon: MdSchool },
+    { match: (key) => key.includes('role'), Icon: MdAdminPanelSettings },
+    {
+      match: (key) =>
+        key.includes('comp') || key.includes('corp') || key.includes('business'),
+      Icon: HiOutlineOfficeBuilding,
+    },
+    { match: (key) => key.includes('cust'), Icon: MdPeople },
+    { match: (key) => key.includes('plan'), Icon: MdSubscriptions },
+    { match: (key) => key.includes('sidebar'), Icon: MdLayers },
+  ];
+
   const getSidebarIcon = (item: MenuItem) => {
     const key = `${item?.shortName || item?.short_name || ''} ${item?.name || ''}`.toLowerCase();
-
-    if (key.includes('dash')) {
-      return <RxDashboard className='text-xl shrink-0' />;
-    }
-    if (key.includes('finan') || key.includes('wallet') || key.includes('pay')) {
-      return <BiUserPin className='text-xl shrink-0' />;
-    }
-    if (key.includes('book')) {
-      return <BiUserCircle className='text-xl shrink-0' />;
-    }
-    if (key.includes('maint')) {
-      return <BiUserCircle className='text-xl shrink-0' />;
-    }
-    if (key.includes('trans')) {
-      return <BiUserCircle className='text-xl shrink-0' />;
-    }
-    if (key.includes('div') || key.includes('driv')) {
-      return <BiUserCircle className='text-xl shrink-0' />;
-    }
-    if (key.includes('vehic')) {
-      return <BiUserCircle className='text-xl shrink-0' />;
-    }
-    if (key.includes('sub') && key.includes('cat')) {
-      return <BiUserCircle className='text-xl shrink-0' />;
-    }
-    if (key.includes('cat')) {
-      return <BiUserPin className='text-xl shrink-0' />;
-    }
-    if (key.includes('batch')) {
-      return <MdClass className='text-xl shrink-0' />;
-    }
-    if (key.includes('course')) {
-      return <MdSchool className='text-xl shrink-0' />;
-    }
-    if (key.includes('role')) {
-      return <MdAdminPanelSettings className='text-xl shrink-0' />;
-    }
-    if (key.includes('comp') || key.includes('corp') || key.includes('business')) {
-      return <HiOutlineOfficeBuilding className='text-xl shrink-0' />;
-    }
-
-    return <BiUserCircle className='text-xl shrink-0' />;
+    const matched = SIDEBAR_ICON_RULES.find((rule) => rule.match(key));
+    const IconComponent = matched ? matched.Icon : BiUserCircle;
+    return <IconComponent className='text-xl shrink-0' />;
   };
 
   const isPathActive = (routePath: string): boolean => {
@@ -242,7 +246,7 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }: SidebarProps) => {
     >
       {/* <!-- SIDEBAR HEADER --> */}
       <div className="flex items-center justify-between gap-2 px-4 py-5 lg:py-[23px]">
-        <NavLink className="text-center w-full" to="/">
+        <NavLink className="text-center w-full" to="/dashboard">
           {sidebarOpen ? (
             <div className="text-center mb-8">
               <img src={smallLogo} alt="smallLogo" className="inline-block w-6/12" />

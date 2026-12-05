@@ -98,45 +98,70 @@ const EditCompanyModal = ({ isOpen, onClose, company, onCompanyUpdated }) => {
         ];
       }
 
-      // Sync with live operators from /company-operator/get-all
-      if (initialAdmins.length > 0) {
-        setLoadingAdmins(true);
-        try {
-          const opRes = await dispatch(getAllCompanyOperators());
-          const liveList = opRes?.payload?.data;
-          if (active && Array.isArray(liveList)) {
-            initialAdmins = initialAdmins
-              .map((adm) => {
-                const live = liveList.find(
-                  (op) =>
-                    (adm.operator_id && Number(op.id) === Number(adm.operator_id)) ||
-                    (adm.admin_email &&
-                      op.email?.toLowerCase() === adm.admin_email.toLowerCase())
-                );
-                if (live) {
-                  return {
-                    id: live.id,
-                    operator_id: live.id,
-                    admin_name: live.full_name || adm.admin_name || "",
-                    admin_email: (live.email || adm.admin_email || "").toLowerCase(),
-                    admin_phone: live.mobile || adm.admin_phone || "",
-                    is_active: live.is_active,
-                    is_approved: live.is_approved,
-                  };
-                }
-                // If it previously had an operator_id from DB and DB no longer has it, treat as removed
-                if (adm.operator_id) {
-                  return null;
-                }
-                return adm;
-              })
-              .filter(Boolean);
-          }
-        } catch (err) {
-          console.warn("Could not sync live operators in EditCompanyModal:", err);
-        } finally {
-          if (active) setLoadingAdmins(false);
+      // Sync with live operators from /company-operator/get-all (company-wise)
+      setLoadingAdmins(true);
+      try {
+        const opRes = await dispatch(
+          getAllCompanyOperators({ company_id: company.id })
+        );
+        const liveList = opRes?.payload?.data;
+        if (active && Array.isArray(liveList)) {
+          const matchedFromBackend = liveList
+            .filter((op) => {
+              const opCid = op?.company_id ?? op?.companyId ?? op?.company?.id ?? null;
+              return opCid !== null && Number(opCid) === Number(company.id);
+            })
+            .map((live) => ({
+              id: live.id,
+              operator_id: live.id,
+              admin_name: live.full_name || "",
+              admin_email: (live.email || "").toLowerCase(),
+              admin_phone: live.mobile || "",
+              is_active: live.is_active,
+              is_approved: live.is_approved,
+            }));
+
+          const syncedInitial = initialAdmins
+            .map((adm) => {
+              const live = liveList.find(
+                (op) =>
+                  (adm.operator_id && Number(op.id) === Number(adm.operator_id)) ||
+                  (adm.admin_email &&
+                    op.email?.toLowerCase() === adm.admin_email.toLowerCase())
+              );
+              if (live) {
+                return {
+                  id: live.id,
+                  operator_id: live.id,
+                  admin_name: live.full_name || adm.admin_name || "",
+                  admin_email: (live.email || adm.admin_email || "").toLowerCase(),
+                  admin_phone: live.mobile || adm.admin_phone || "",
+                  is_active: live.is_active,
+                  is_approved: live.is_approved,
+                };
+              }
+              if (adm.operator_id) {
+                return null;
+              }
+              return adm;
+            })
+            .filter(Boolean);
+
+          const merged = [...matchedFromBackend];
+          syncedInitial.forEach((item) => {
+            const exists = merged.some(
+              (m) =>
+                (item.operator_id && Number(m.operator_id) === Number(item.operator_id)) ||
+                (item.admin_email && m.admin_email === item.admin_email)
+            );
+            if (!exists) merged.push(item);
+          });
+          initialAdmins = merged;
         }
+      } catch (err) {
+        console.warn("Could not sync live operators in EditCompanyModal:", err);
+      } finally {
+        if (active) setLoadingAdmins(false);
       }
 
       if (active) {
@@ -261,6 +286,7 @@ const EditCompanyModal = ({ isOpen, onClose, company, onCompanyUpdated }) => {
                 full_name: adm.admin_name,
                 email: adm.admin_email,
                 mobile: adm.admin_phone,
+                company_id: company.id,
               })
             );
             if (updRes?.meta?.requestStatus === "fulfilled" && updRes?.payload?.data) {
@@ -294,6 +320,7 @@ const EditCompanyModal = ({ isOpen, onClose, company, onCompanyUpdated }) => {
                 full_name: adm.admin_name,
                 email: adm.admin_email,
                 mobile: adm.admin_phone,
+                company_id: company.id,
               })
             );
             if (crtRes?.meta?.requestStatus === "fulfilled" && crtRes?.payload?.data) {

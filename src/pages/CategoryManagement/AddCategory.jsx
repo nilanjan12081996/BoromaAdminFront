@@ -38,24 +38,36 @@ const AddCategory = ({ isOpen, onClose, onCategoryAdded }) => {
     },
   });
 
+  // React.useEffect(() => {
+  //   if (!isOpen) return;
+  //   setIsCustomKey(false);
+  //   setCustomKeyText("");
+  //   nodeApi
+  //     .get("/category/allowed-short-names")
+  //     .then((res) => {
+  //       if (Array.isArray(res?.data?.data)) {
+  //         const merged = Array.from(new Set([...KEY_NAME_OPTIONS, ...res.data.data]));
+  //         setAvailableKeys(merged);
+  //       }
+  //     })
+  //     .catch(() => {});
+  // }, [isOpen]);
+
   React.useEffect(() => {
     if (!isOpen) return;
+
     setIsCustomKey(false);
     setCustomKeyText("");
-    nodeApi
-      .get("/category/allowed-short-names")
-      .then((res) => {
-        if (Array.isArray(res?.data?.data)) {
-          const merged = Array.from(new Set([...KEY_NAME_OPTIONS, ...res.data.data]));
-          setAvailableKeys(merged);
-        }
-      })
-      .catch(() => {});
+
+    // Dropdown options will come only from frontend
+    setAvailableKeys(KEY_NAME_OPTIONS);
   }, [isOpen]);
 
   const onSubmit = async (data) => {
     setSubmitting(true);
-    const finalShortName = isCustomKey ? customKeyText.trim() : (data.short_name || "").trim();
+    const finalShortName = isCustomKey
+      ? customKeyText.trim()
+      : (data.short_name || "").trim();
     if (!finalShortName) {
       toast.error("Key Name is required");
       setSubmitting(false);
@@ -149,7 +161,7 @@ const AddCategory = ({ isOpen, onClose, onCategoryAdded }) => {
                   value="Key Name *"
                   className="font-medium text-gray-700"
                 />
-                <button
+                {/* <button
                   type="button"
                   onClick={() => {
                     setIsCustomKey(!isCustomKey);
@@ -160,7 +172,7 @@ const AddCategory = ({ isOpen, onClose, onCategoryAdded }) => {
                   className="text-xs text-blue-600 hover:underline cursor-pointer font-medium"
                 >
                   {isCustomKey ? "← Select from list" : "+ Enter new key name"}
-                </button>
+                </button> */}
               </div>
               {isCustomKey ? (
                 <TextInput

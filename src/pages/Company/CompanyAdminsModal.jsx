@@ -10,6 +10,7 @@ import {
   toggleCompanyOperatorStatus,
   deleteCompanyOperator,
 } from "../../Reducer/CompanyOperatorSlice";
+import { getCompanyById } from "../../Reducer/CompanySlice";
 import {
   getStoredCompanyAdmins,
   linkOperatorToCompany,
@@ -21,6 +22,7 @@ import {
 } from "./companyAdminHelpers";
 import { MdAdminPanelSettings, MdDelete } from "react-icons/md";
 import { BiSolidMessageSquareEdit } from "react-icons/bi";
+import { CgAdd } from "react-icons/cg";
 import {
   HiOutlineOfficeBuilding,
   HiOutlineMail,
@@ -43,10 +45,12 @@ const CompanyAdminsModal = ({
 
   // Server data states
   const [operators, setOperators] = useState([]);
+  const [companyDetail, setCompanyDetail] = useState(null);
   const [fetchOk, setFetchOk] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
 
-  // Inline Edit form state (triggered only when clicking Edit)
+  // Inline Add / Edit form state
+  const [isAddingAdmin, setIsAddingAdmin] = useState(false);
   const [editingOperator, setEditingOperator] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [formData, setFormData] = useState({
@@ -65,17 +69,41 @@ const CompanyAdminsModal = ({
   // Tick to refresh localStorage memos
   const [localSyncTick, setLocalSyncTick] = useState(0);
 
+  const extractOperatorList = (payload) => {
+    if (Array.isArray(payload)) return payload;
+    if (Array.isArray(payload?.data)) return payload.data;
+    if (Array.isArray(payload?.data?.operators)) return payload.data.operators;
+    if (Array.isArray(payload?.data?.rows)) return payload.data.rows;
+    if (Array.isArray(payload?.operators)) return payload.operators;
+    if (Array.isArray(payload?.result)) return payload.result;
+    return [];
+  };
+
   const fetchOperators = useCallback(async () => {
     setLoadingList(true);
     try {
-      const res = await dispatch(getAllCompanyOperators());
-      if (res?.meta?.requestStatus === "fulfilled") {
-        const list = res?.payload?.data || [];
-        setOperators(Array.isArray(list) ? list : []);
+      const params = isCompanyScoped ? { company_id: company.id } : {};
+      const [opRes, compRes] = await Promise.all([
+        dispatch(getAllCompanyOperators(params)),
+        isCompanyScoped ? dispatch(getCompanyById(company.id)) : Promise.resolve(null),
+      ]);
+
+      if (opRes?.meta?.requestStatus === "fulfilled") {
+        const list = extractOperatorList(opRes?.payload);
+        setOperators(list);
         setFetchOk(true);
       } else {
         setFetchOk(false);
-        toast.error(res?.payload?.message || "Failed to load company admins.");
+        toast.error(opRes?.payload?.message || "Failed to load company admins.");
+      }
+
+      if (compRes?.meta?.requestStatus === "fulfilled") {
+        const detail =
+          compRes?.payload?.data ||
+          compRes?.payload?.company ||
+          compRes?.payload ||
+          null;
+        setCompanyDetail(detail);
       }
     } catch (err) {
       setFetchOk(false);
@@ -83,11 +111,13 @@ const CompanyAdminsModal = ({
     } finally {
       setLoadingList(false);
     }
-  }, [dispatch]);
+  }, [dispatch, isCompanyScoped, company?.id]);
 
   useEffect(() => {
     if (isOpen) {
+      setIsAddingAdmin(false);
       setEditingOperator(null);
+      setCompanyDetail(null);
       setFormData({ full_name: "", email: "", mobile: "", password: "" });
       setConfirmDeleteId(null);
       fetchOperators();
@@ -101,35 +131,120 @@ const CompanyAdminsModal = ({
     return getStoredCompanyAdmins(company.id);
   }, [company?.id, localSyncTick]);
 
-  // Final list to render: only this company's admins (if company-scoped) or all operators (global)
+  // Helper to extract any backend-assigned company IDs on an operator record
+  const getOperatorCompanyIds = (op) => {
+    const ids = [];
+    const direct = op?.company_id ?? op?.companyId ?? op?.company?.id ?? null;
+    if (direct !== null && direct !== undefined && direct !== "") {
+      ids.push(Number(direct));
+    }
+    const listFields = [
+      op?.company_ids,
+      op?.companies,
+      op?.company_operators,
+      op?.company_mappings,
+    ];
+    listFields.forEach((arr) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((entry) => {
+        const val =
+          typeof entry === "object"
+            ? entry?.company_id ?? entry?.companyId ?? entry?.id
+            : entry;
+        if (val !== null && val !== undefined && val !== "") {
+          ids.push(Number(val));
+        }
+      });
+    });
+    return ids.filter((n) => !Number.isNaN(n));
+  };
+
+  // Final list to render: strictly this company's admins (if company-scoped) or all operators (global)
   const displayedOperators = useMemo(() => {
     if (!isCompanyScoped) {
       return operators.map((op) => ({ ...op, _synced: true }));
     }
 
-    return storedCompanyAdmins
-      .map((stored) => {
-        const live = operators.find(
-          (op) =>
-            (stored.operator_id && Number(op.id) === Number(stored.operator_id)) ||
-            (stored.admin_email &&
-              op.email?.toLowerCase() === stored.admin_email.toLowerCase())
-        );
+    const targetCompanyId = Number(company.id);
+    const result = [];
+    const seenIds = new Set();
+    const seenEmails = new Set();
 
-        if (live) {
-          return {
-            ...live,
-            _synced: true,
-            _stored: stored,
-          };
+    const addOperator = (item) => {
+      if (!item) return;
+      const numId = item.id !== undefined && item.id !== null ? Number(item.id) : null;
+      const emailKey = item.email ? String(item.email).trim().toLowerCase() : "";
+      if (numId !== null && !Number.isNaN(numId) && seenIds.has(numId)) return;
+      if (emailKey && seenEmails.has(emailKey)) return;
+      if (numId !== null && !Number.isNaN(numId)) seenIds.add(numId);
+      if (emailKey) seenEmails.add(emailKey);
+      result.push(item);
+    };
+
+    // 1. Operators explicitly linked to this company in backend response
+    operators.forEach((op) => {
+      const opCompanyIds = getOperatorCompanyIds(op);
+      if (opCompanyIds.includes(targetCompanyId)) {
+        addOperator({ ...op, _synced: true });
+      }
+    });
+
+    // 2. Admins/operators attached directly on company object (from /company/get-all or /company/get-by-id/:id)
+    const companySource = companyDetail || company?.raw || company || {};
+    const backendCompanyAdmins = [
+      ...(Array.isArray(companySource.admins) ? companySource.admins : []),
+      ...(Array.isArray(companySource.operators) ? companySource.operators : []),
+      ...(Array.isArray(companySource.company_operators) ? companySource.company_operators : []),
+      ...(Array.isArray(companySource.companyOperators) ? companySource.companyOperators : []),
+      ...(Array.isArray(companySource.company_operator_admins)
+        ? companySource.company_operator_admins
+        : []),
+    ];
+
+    backendCompanyAdmins.forEach((adm) => {
+      const admOpId = adm?.operator_id ?? adm?.id ?? null;
+      const admEmail = (adm?.email || adm?.admin_email || "").trim().toLowerCase();
+      const live = operators.find(
+        (op) =>
+          (admOpId && Number(op.id) === Number(admOpId)) ||
+          (admEmail && op.email?.toLowerCase() === admEmail)
+      );
+      if (live) {
+        addOperator({ ...live, _synced: true });
+      } else if (adm?.full_name || adm?.admin_name || admEmail) {
+        addOperator({
+          id: admOpId || `backend-${admEmail || Math.random()}`,
+          full_name: adm.full_name || adm.admin_name || adm.name || "Unnamed Admin",
+          email: admEmail,
+          mobile: adm.mobile || adm.admin_phone || adm.phone || "",
+          is_active: adm.is_active ?? 1,
+          _synced: Boolean(admOpId),
+        });
+      }
+    });
+
+    // 3. Stored admins linked to THIS company in localStorage, synced with live operators
+    storedCompanyAdmins.forEach((stored) => {
+      const live = operators.find(
+        (op) =>
+          (stored.operator_id && Number(op.id) === Number(stored.operator_id)) ||
+          (stored.admin_email &&
+            op.email?.toLowerCase() === stored.admin_email.toLowerCase())
+      );
+
+      if (live) {
+        const liveCompanyIds = getOperatorCompanyIds(live);
+        // Only skip if backend explicitly says this operator belongs to another company
+        if (liveCompanyIds.length > 0 && !liveCompanyIds.includes(targetCompanyId)) {
+          return;
         }
-
-        // Skip stale deleted operator records when live fetch succeeded
-        if (stored.operator_id && fetchOk) {
-          return null;
-        }
-
-        return {
+        addOperator({
+          ...live,
+          _synced: true,
+          _stored: stored,
+        });
+      } else if (!(stored.operator_id && fetchOk)) {
+        addOperator({
           id: stored.id,
           full_name: stored.admin_name || "Unnamed Admin",
           email: stored.admin_email || "",
@@ -137,13 +252,24 @@ const CompanyAdminsModal = ({
           is_active: 1,
           _synced: false,
           _stored: stored,
-        };
-      })
-      .filter(Boolean);
-  }, [isCompanyScoped, storedCompanyAdmins, operators, fetchOk]);
+        });
+      }
+    });
+
+    return result;
+  }, [isCompanyScoped, company, companyDetail, storedCompanyAdmins, operators, fetchOk]);
+
+  // Open Add form for this company
+  const handleOpenAdd = () => {
+    setEditingOperator(null);
+    setIsAddingAdmin(true);
+    setConfirmDeleteId(null);
+    setFormData({ full_name: "", email: "", mobile: "", password: "" });
+  };
 
   // Open Edit form — fetches latest record via GET /company-operator/get/:id
   const handleOpenEdit = async (op) => {
+    setIsAddingAdmin(false);
     setEditingOperator(op);
     setConfirmDeleteId(null);
     setFormData({
@@ -176,14 +302,15 @@ const CompanyAdminsModal = ({
   };
 
   const handleCloseEdit = () => {
+    setIsAddingAdmin(false);
     setEditingOperator(null);
     setFormData({ full_name: "", email: "", mobile: "", password: "" });
   };
 
-  // Submit Edit Admin Form
+  // Submit Add / Edit Admin Form
   const handleEditSubmit = async (e) => {
     e.preventDefault();
-    if (!editingOperator) return;
+    if (!isAddingAdmin && !editingOperator) return;
 
     const fullName = formData.full_name.trim();
     const email = formData.email.trim().toLowerCase();
@@ -209,10 +336,45 @@ const CompanyAdminsModal = ({
 
     setSubmittingForm(true);
     try {
+      // Create new admin for this company
+      if (isAddingAdmin) {
+        const res = await dispatch(
+          createCompanyOperator({
+            full_name: fullName,
+            email,
+            mobile,
+            ...(company?.id ? { company_id: company.id } : {}),
+          })
+        );
+        if (res?.meta?.requestStatus === "fulfilled" && res?.payload?.data) {
+          const created = res.payload.data;
+          if (company?.id) {
+            linkOperatorToCompany(company.id, created);
+            setLocalSyncTick((t) => t + 1);
+          }
+          toast.success(`Admin "${created.full_name}" added successfully!`);
+          handleCloseEdit();
+          await fetchOperators();
+          if (onAdminsUpdated) onAdminsUpdated();
+        } else {
+          toast.error(
+            res?.payload?.message ||
+              res?.payload?.error ||
+              "Failed to add admin."
+          );
+        }
+        return;
+      }
+
       // If editing an unsynced legacy entry, register it via /company-operator/create
       if (editingOperator._synced === false) {
         const res = await dispatch(
-          createCompanyOperator({ full_name: fullName, email, mobile })
+          createCompanyOperator({
+            full_name: fullName,
+            email,
+            mobile,
+            ...(company?.id ? { company_id: company.id } : {}),
+          })
         );
         if (res?.meta?.requestStatus === "fulfilled" && res?.payload?.data) {
           const created = res.payload.data;
@@ -247,6 +409,7 @@ const CompanyAdminsModal = ({
         full_name: fullName,
         email,
         mobile,
+        ...(company?.id ? { company_id: company.id } : {}),
       };
       if (password) {
         updatePayload.password = password;
@@ -428,8 +591,21 @@ const CompanyAdminsModal = ({
       </Modal.Header>
 
       <Modal.Body className="p-4 max-h-[68vh] overflow-y-auto space-y-3">
-        {/* Inline Edit Form (only shown when Edit is clicked) */}
-        {editingOperator && (
+        {isCompanyScoped && !isAddingAdmin && !editingOperator && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleOpenAdd}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#7c3aed] text-white hover:bg-[#6d28d9] transition cursor-pointer shadow-2xs"
+            >
+              <CgAdd className="text-sm" />
+              <span>Add Admin</span>
+            </button>
+          </div>
+        )}
+
+        {/* Inline Add / Edit Form */}
+        {(isAddingAdmin || editingOperator) && (
           <form
             onSubmit={handleEditSubmit}
             className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/30 space-y-3 shadow-2xs"
@@ -437,7 +613,7 @@ const CompanyAdminsModal = ({
             <div className="flex items-center justify-between pb-2 border-b border-indigo-100">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#536EFF]">
-                  Edit Admin
+                  {isAddingAdmin ? "Add Company Admin" : "Edit Admin"}
                 </span>
                 {loadingDetail && <Spinner size="xs" color="purple" />}
               </div>
@@ -516,7 +692,7 @@ const CompanyAdminsModal = ({
                 />
               </div>
 
-              {editingOperator._synced !== false && (
+              {!isAddingAdmin && editingOperator?._synced !== false && (
                 <div>
                   <Label
                     value="New Password (Optional)"
@@ -559,8 +735,10 @@ const CompanyAdminsModal = ({
                 {submittingForm ? (
                   <span className="flex items-center gap-1.5">
                     <Spinner size="xs" color="white" />
-                    Updating...
+                    {isAddingAdmin ? "Adding..." : "Updating..."}
                   </span>
+                ) : isAddingAdmin ? (
+                  "Add Admin"
                 ) : (
                   "Update Admin"
                 )}

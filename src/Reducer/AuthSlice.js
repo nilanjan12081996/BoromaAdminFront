@@ -191,7 +191,7 @@ const AuthSlice = createSlice(
                 localStorage.removeItem('user_short_name');
                 localStorage.removeItem('user_role');
                 localStorage.removeItem('user_name');
-                localStorage.clear();
+                localStorage.removeItem('serverDomainInside');
                 sessionStorage.clear();
             }
         },

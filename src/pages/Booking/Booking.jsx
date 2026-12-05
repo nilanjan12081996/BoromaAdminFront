@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
-import { Button, TextInput } from "flowbite-react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
+import { Button, Select, TextInput } from "flowbite-react";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { AgGridReact } from "ag-grid-react";
@@ -16,12 +18,15 @@ import {
   HiOutlineLocationMarker,
   HiOutlineClipboardCheck,
   HiOutlineClock,
+  HiOutlineOfficeBuilding,
 } from "react-icons/hi";
 import {
   MdAirlineSeatReclineExtra,
   MdDelete,
   MdCheckCircle,
+  MdDirectionsCar,
 } from "react-icons/md";
+import { RiSteering2Fill } from "react-icons/ri";
 import { BiSolidMessageSquareEdit } from "react-icons/bi";
 import { FaBookBookmark } from "react-icons/fa6";
 
@@ -35,41 +40,51 @@ import nodeApi from "../../store/nodeApi";
 import CreateBookingModal from "./CreateBookingModal";
 import EditBookingModal from "./EditBookingModal";
 import DeleteBookingModal from "./DeleteBookingModal";
-import AllotmentModal from "./AllotmentModal";
 import BookingStatusToggle from "./BookingStatusToggle";
 
 const Booking = () => {
+  const navigate = useNavigate();
   const dispatch = useDispatch();
   const { bookings } = useSelector((state) => state?.booking || {});
 
   const gridRef = useRef(null);
   const [quickFilterText, setQuickFilterText] = useState("");
+  const [companies, setCompanies] = useState([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState("");
 
   // Modals state
   const [openCreateModal, setOpenCreateModal] = useState(false);
   const [openEditModal, setOpenEditModal] = useState(false);
   const [openDeleteModal, setOpenDeleteModal] = useState(false);
-  const [openAllotmentModal, setOpenAllotmentModal] = useState(false);
 
-  // Assigned transports map keyed by booking_id (fetched from GET /api/booking-assign/get)
+  // Assigned transports map keyed by booking_id (array of active allotted rows per booking)
   const [allotmentsMap, setAllotmentsMap] = useState({});
+  // Floating popover state for viewing all allotted vehicles & drivers
+  const [allotmentPopover, setAllotmentPopover] = useState(null);
 
   // Selected booking for actions
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
-  // Fetch all assigned transports from backend
+  // Fetch all assigned transports from backend (only active allotted rows status === 1)
   const fetchAllotments = useCallback(async () => {
     try {
-      const res = await nodeApi.get("/booking-assign/get");
+      const res = await nodeApi.get("/booking-assign/get", {
+        params: { status: 1 },
+      });
       const list = Array.isArray(res?.data?.data) ? res.data.data : [];
       const map = {};
       list.forEach((assignment) => {
-        if (assignment && assignment.booking_id !== undefined && assignment.booking_id !== null) {
-          // Backend orders by id DESC, so keep the latest record per booking_id
+        if (
+          assignment &&
+          assignment.booking_id !== undefined &&
+          assignment.booking_id !== null &&
+          Number(assignment.status) === 1
+        ) {
           if (!map[assignment.booking_id]) {
-            map[assignment.booking_id] = assignment;
+            map[assignment.booking_id] = [];
           }
+          map[assignment.booking_id].push(assignment);
         }
       });
       setAllotmentsMap(map);
@@ -78,11 +93,88 @@ const Booking = () => {
     }
   }, []);
 
-  // Fetch all bookings and allotments on mount
+  const fetchBookings = useCallback(
+    (companyIdOverride = selectedCompanyId) => {
+      const params = { limit: 100 };
+      if (companyIdOverride) {
+        params.company_id = companyIdOverride;
+      }
+      dispatch(getAllBookings(params));
+    },
+    [dispatch, selectedCompanyId]
+  );
+
+  // Fetch companies for filter dropdown on mount
   useEffect(() => {
-    dispatch(getAllBookings());
+    let isMounted = true;
+    const fetchCompanies = async () => {
+      try {
+        const res = await nodeApi.get("/company/get-all");
+        if (!isMounted) return;
+        const list =
+          res?.data?.data ||
+          res?.data?.companies ||
+          res?.data?.result ||
+          (Array.isArray(res?.data) ? res.data : []);
+        setCompanies(Array.isArray(list) ? list : []);
+      } catch (err) {
+        console.error("Error fetching companies in Booking:", err);
+      }
+    };
+    fetchCompanies();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Fetch all bookings and allotments
+  useEffect(() => {
+    fetchBookings();
     fetchAllotments();
-  }, [dispatch, fetchAllotments]);
+  }, [fetchBookings, fetchAllotments]);
+
+  // Close allotment details popover on Escape, scroll, or resize
+  useEffect(() => {
+    if (!allotmentPopover) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") setAllotmentPopover(null);
+    };
+    const handleScrollOrResize = () => setAllotmentPopover(null);
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleScrollOrResize);
+    window.addEventListener("scroll", handleScrollOrResize, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleScrollOrResize);
+      window.removeEventListener("scroll", handleScrollOrResize, true);
+    };
+  }, [allotmentPopover]);
+
+  const handleShowAllotmentPopup = useCallback((e, bookingRow, items) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const popoverWidth = 340;
+    const popoverHeight = Math.min(90 + items.length * 64 + 45, 360);
+
+    let left = rect.left;
+    if (left + popoverWidth > window.innerWidth - 12) {
+      left = window.innerWidth - popoverWidth - 12;
+    }
+    if (left < 12) left = 12;
+
+    let top = rect.bottom + 6;
+    if (top + popoverHeight > window.innerHeight - 12) {
+      top = rect.top - popoverHeight - 6;
+    }
+
+    setAllotmentPopover({
+      booking: bookingRow,
+      items,
+      top,
+      left,
+    });
+  }, []);
 
   // Action handlers
   const handleOpenCreate = useCallback(() => {
@@ -99,23 +191,14 @@ const Booking = () => {
     setOpenDeleteModal(true);
   }, []);
 
-  const handleAllotment = useCallback((item) => {
-    setSelectedBooking(item);
-    setOpenAllotmentModal(true);
-  }, []);
-
-  const handleAllotmentSaved = useCallback(
-    (savedAssignment) => {
-      if (savedAssignment && savedAssignment.booking_id) {
-        setAllotmentsMap((prev) => ({
-          ...prev,
-          [savedAssignment.booking_id]: savedAssignment,
-        }));
-      }
-      fetchAllotments();
-      dispatch(getAllBookings());
+  const handleAllotment = useCallback(
+    (item) => {
+      if (!item?.id) return;
+      navigate(`/booking/allotment/${item.id}`, {
+        state: { booking: item },
+      });
     },
-    [dispatch, fetchAllotments]
+    [navigate]
   );
 
   const handleConfirmDelete = async () => {
@@ -129,6 +212,7 @@ const Booking = () => {
         );
         setOpenDeleteModal(false);
         setSelectedBooking(null);
+        fetchAllotments();
       } else {
         toast.error("Failed to delete booking.");
       }
@@ -152,9 +236,14 @@ const Booking = () => {
   const rowData = useMemo(() => {
     if (!Array.isArray(bookings)) return [];
     return bookings.map((b) => {
+      const companyObj = b.company || {};
       const guestObj = b.guest || {};
       const vehicleTypeObj = b.vehicleType || b.carType || {};
       const transportTypeObj = b.transportType || {};
+
+      const companyId = b.company_id ?? companyObj.id ?? null;
+      const companyName = companyObj.company_name || b.company_name || "—";
+      const companyEmail = companyObj.company_email || b.company_email || "";
 
       const guestName =
         guestObj.guest_name || b.guest_name || "—";
@@ -173,15 +262,72 @@ const Booking = () => {
         (typeof b.transport_type === "string" && isNaN(Number(b.transport_type)) ? b.transport_type : null) ||
         "—";
 
-      const savedAllotment = allotmentsMap[b.id] || b.allotment || null;
-      const isAllotted = savedAllotment
-        ? Number(savedAllotment.status ?? savedAllotment.is_allot) === 1 ||
-          savedAllotment.is_allot === true
-        : Number(b.is_allot) === 1 || b.is_allot === true;
+      const allottedList = Array.isArray(allotmentsMap[b.id])
+        ? allotmentsMap[b.id]
+        : b.allotment
+        ? Array.isArray(b.allotment)
+          ? b.allotment
+          : [b.allotment]
+        : [];
+      const isAllotted =
+        allottedList.length > 0 ||
+        Number(b.is_allot) === 1 ||
+        b.is_allot === true;
+
+      const allotmentItems = allottedList.map((a) => {
+        const activeDriverAssign =
+          (Array.isArray(a?.driverAssignments) &&
+            (a.driverAssignments.find((da) => Number(da.status) !== 0) ||
+              a.driverAssignments[0])) ||
+          null;
+        const driverObj = activeDriverAssign?.driver || a?.driver || null;
+        const driverIdVal =
+          activeDriverAssign?.driver_id ?? driverObj?.id ?? a?.driver_id ?? null;
+        const driverName =
+          driverObj?.driver_name ||
+          driverObj?.name ||
+          driverObj?.full_name ||
+          (driverIdVal ? `Driver #${driverIdVal}` : "Not Assigned");
+        const driverPhone =
+          driverObj?.driver_phone ||
+          driverObj?.phone ||
+          driverObj?.mobile ||
+          driverObj?.phone_number ||
+          "";
+        const vehicleNo =
+          a?.vehicle?.vehicle_no ||
+          a?.vehicle_no ||
+          (a?.transport_id ? `Vehicle #${a.transport_id}` : "—");
+        const transportLabel =
+          a?.transport_type || a?.transport_type_name || "";
+
+        return {
+          id: a?.id,
+          vehicleNo,
+          transportLabel,
+          driverName,
+          driverPhone,
+        };
+      });
+
+      const allotmentSummaryText =
+        isAllotted && allotmentItems.length > 0
+          ? `${allotmentItems.length} ${
+              allotmentItems.length === 1 ? "Vehicle" : "Vehicles"
+            }: ${allotmentItems
+              .map((item) => `${item.vehicleNo} (${item.driverName})`)
+              .join(", ")}`
+          : isAllotted
+          ? "Allotted"
+          : "N/A";
 
       return {
         id: b.id,
         booking_id: b.booking_id || `BK-${b.id}`,
+        company_id: companyId,
+        company_name: companyName,
+        company_email: companyEmail,
+        company: companyObj,
         guest_id: b.guest_id || guestObj.id || b.id,
         guest_name: guestName,
         mobile,
@@ -197,10 +343,16 @@ const Booking = () => {
         transport_type_id: b.transport_type || transportTypeObj.id,
         is_allot: isAllotted,
         allotment_status: isAllotted ? "Allotted" : "Not Allotted",
-        allotment_data: savedAllotment,
+        allotment_data: allottedList,
+        allotment_items: allotmentItems,
+        allotment_summary_text: allotmentSummaryText,
         status: Number(b.status) !== 0,
         raw: {
           ...b,
+          company_id: companyId,
+          company_name: companyName,
+          company_email: companyEmail,
+          company: companyObj,
           guest_name: guestName,
           mobile,
           email,
@@ -215,7 +367,7 @@ const Booking = () => {
           transport_type_name: transportTypeName,
           vehicleType: vehicleTypeObj,
           transportType: transportTypeObj,
-          allotment: savedAllotment,
+          allotment: allottedList,
           is_allot: isAllotted ? 1 : 0,
         },
       };
@@ -249,6 +401,34 @@ const Booking = () => {
               </div>
               <span className="text-gray-800 font-semibold truncate capitalize text-sm">
                 {name}
+              </span>
+            </div>
+          );
+        },
+      },
+
+      // 1.5 Company Name
+      {
+        field: "company_name",
+        headerName: "COMPANY",
+        sortable: true,
+        filter: true,
+        minWidth: 155,
+        flex: 1.0,
+        cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
+        cellRenderer: (params) => {
+          const companyName = params?.value || "—";
+          if (!companyName || companyName === "—") {
+            return <span className="text-gray-400 font-medium">—</span>;
+          }
+          return (
+            <div className="flex items-center gap-1.5 h-full py-1">
+              <HiOutlineOfficeBuilding className="text-[#536EFF] text-sm shrink-0" />
+              <span
+                className="text-gray-800 text-xs font-semibold truncate capitalize"
+                title={companyName}
+              >
+                {companyName}
               </span>
             </div>
           );
@@ -461,9 +641,22 @@ const Booking = () => {
         cellRenderer: (params) => {
           const isAllotted = Boolean(params?.data?.is_allot);
           const allotData = params?.data?.allotment_data;
-          const vehicleNo = allotData?.vehicle?.vehicle_no;
-          const transLabel = allotData?.transport_type || allotData?.transport_type_name;
-          const detailText = [vehicleNo, transLabel].filter(Boolean).join(" • ");
+          const allotList = Array.isArray(allotData)
+            ? allotData
+            : allotData
+            ? [allotData]
+            : [];
+          const detailText = allotList
+            .map((a) => {
+              const vehicleNo = a?.vehicle?.vehicle_no;
+              const transLabel = a?.transport_type || a?.transport_type_name;
+              const driverName = a?.driverAssignments?.[0]?.driver?.driver_name;
+              return [vehicleNo, transLabel, driverName]
+                .filter(Boolean)
+                .join(" • ");
+            })
+            .filter(Boolean)
+            .join(" | ");
           const tooltip = isAllotted && detailText
             ? `Allotted: ${detailText}`
             : isAllotted
@@ -475,7 +668,9 @@ const Booking = () => {
               {isAllotted ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-50 text-green-700 border border-green-200 whitespace-nowrap">
                   <MdCheckCircle className="text-xs shrink-0" />
-                  Allotted
+                  {allotList.length > 1
+                    ? `Allotted (${allotList.length})`
+                    : "Allotted"}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
@@ -483,6 +678,99 @@ const Booking = () => {
                   Not Allotted
                 </span>
               )}
+            </div>
+          );
+        },
+      },
+
+      // 9.5 Allotted Vehicles & Drivers Details
+      {
+        field: "allotment_summary_text",
+        headerName: "ALLOTTED DETAILS",
+        sortable: true,
+        filter: true,
+        minWidth: 255,
+        flex: 1.55,
+        cellStyle: {
+          paddingLeft: "10px",
+          paddingRight: "8px",
+          lineHeight: "normal",
+          display: "flex",
+          alignItems: "center",
+        },
+        cellRenderer: (params) => {
+          const row = params?.data;
+          const isAllotted = Boolean(row?.is_allot);
+          const items = Array.isArray(row?.allotment_items)
+            ? row.allotment_items
+            : [];
+
+          if (!isAllotted || items.length === 0) {
+            return (
+              <div className="flex items-center h-full leading-none">
+                <span className="inline-flex items-center bg-gray-100 text-gray-500 font-semibold text-[11px] leading-none px-2.5 py-1 rounded border border-gray-200">
+                  N/A
+                </span>
+              </div>
+            );
+          }
+
+          const firstItem = items[0];
+          const vehicleCount = items.length;
+          const tooltip = items
+            .map(
+              (item, idx) =>
+                `${idx + 1}. ${item.vehicleNo}${
+                  item.transportLabel ? ` (${item.transportLabel})` : ""
+                } — Driver: ${item.driverName}${
+                  item.driverPhone ? ` (${item.driverPhone})` : ""
+                }`
+            )
+            .join("\n");
+
+          return (
+            <div
+              className="flex flex-col justify-center w-full gap-1 leading-tight min-w-0"
+              title={tooltip}
+            >
+              <div className="flex items-center gap-1.5 min-w-0 leading-none">
+                <button
+                  type="button"
+                  onClick={(e) => handleShowAllotmentPopup(e, row, items)}
+                  title="Click to view allotted vehicle & driver details"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-bold bg-indigo-50 text-[#536EFF] border border-indigo-200 hover:bg-[#536EFF] hover:text-white transition-colors cursor-pointer shrink-0"
+                >
+                  <MdDirectionsCar className="text-xs shrink-0" />
+                  <span>
+                    {vehicleCount} {vehicleCount === 1 ? "Car" : "Cars"}
+                  </span>
+                </button>
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] leading-none font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300 uppercase truncate max-w-[115px]">
+                  {firstItem.vehicleNo}
+                </span>
+                {vehicleCount > 1 && (
+                  <button
+                    type="button"
+                    onClick={(e) => handleShowAllotmentPopup(e, row, items)}
+                    title={`Click to view all ${vehicleCount} allotted vehicles & drivers`}
+                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] leading-none font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-500 hover:text-white transition-colors cursor-pointer shrink-0"
+                  >
+                    +{vehicleCount - 1} more
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 text-xs leading-tight text-gray-700 min-w-0">
+                <RiSteering2Fill className="text-emerald-600 text-xs shrink-0" />
+                <span className="font-semibold text-gray-800 truncate capitalize">
+                  {firstItem.driverName}
+                </span>
+                {vehicleCount === 1 && firstItem.driverPhone && (
+                  <span className="text-[11px] text-gray-500 truncate shrink-0">
+                    ({firstItem.driverPhone})
+                  </span>
+                )}
+              </div>
             </div>
           );
         },
@@ -552,7 +840,7 @@ const Booking = () => {
         },
       },
     ],
-    [handleOpenEdit, handleOpenDelete, handleAllotment]
+    [handleOpenEdit, handleOpenDelete, handleAllotment, handleShowAllotmentPopup]
   );
 
   return (
@@ -578,7 +866,23 @@ const Booking = () => {
               </p>
             </div>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+              <div className="w-44 sm:w-52">
+                <Select
+                  sizing="sm"
+                  value={selectedCompanyId}
+                  onChange={(e) => setSelectedCompanyId(e.target.value)}
+                  aria-label="Filter by Company"
+                >
+                  <option value="">All Companies</option>
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.company_name || c.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
               <div className="w-56 sm:w-64">
                 <TextInput
                   type="text"
@@ -653,7 +957,10 @@ const Booking = () => {
         <CreateBookingModal
           isOpen={openCreateModal}
           onClose={() => setOpenCreateModal(false)}
-          onBookingCreated={() => dispatch(getAllBookings())}
+          onBookingCreated={() => {
+            fetchBookings();
+            fetchAllotments();
+          }}
         />
       )}
 
@@ -666,7 +973,10 @@ const Booking = () => {
             setSelectedBooking(null);
           }}
           booking={selectedBooking}
-          onBookingUpdated={() => dispatch(getAllBookings())}
+          onBookingUpdated={() => {
+            fetchBookings();
+            fetchAllotments();
+          }}
         />
       )}
 
@@ -684,23 +994,101 @@ const Booking = () => {
         />
       )}
 
-      {/* 4. Booking Allotment Modal (Create / View & Update Existing Allotment) */}
-      {openAllotmentModal && (
-        <AllotmentModal
-          isOpen={openAllotmentModal}
-          onClose={() => {
-            setOpenAllotmentModal(false);
-            setSelectedBooking(null);
-          }}
-          booking={selectedBooking}
-          existingAllotment={
-            selectedBooking
-              ? allotmentsMap[selectedBooking.id] || selectedBooking.allotment || null
-              : null
-          }
-          onAllotmentSaved={handleAllotmentSaved}
-        />
-      )}
+      {/* 4. Floating Popover for All Allotted Vehicles & Drivers */}
+      {allotmentPopover &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 pointer-events-auto"
+            onClick={() => setAllotmentPopover(null)}
+          >
+            <div
+              className="absolute bg-white rounded-xl shadow-2xl border border-gray-200 p-3.5 min-w-[310px] max-w-[360px] z-50 text-left"
+              style={{
+                top: allotmentPopover.top,
+                left: allotmentPopover.left,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-gray-100">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-md bg-indigo-50 flex items-center justify-center text-[#536EFF]">
+                    <MdDirectionsCar className="text-base" />
+                  </div>
+                  <div>
+                    <span className="text-xs font-bold text-gray-800 block leading-tight">
+                      Allotted Vehicles &amp; Drivers ({allotmentPopover.items.length})
+                    </span>
+                    <span className="text-[11px] text-gray-500 capitalize block truncate max-w-[210px]">
+                      {allotmentPopover.booking?.booking_id} •{" "}
+                      {allotmentPopover.booking?.guest_name || "—"}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAllotmentPopover(null)}
+                  className="text-gray-400 hover:text-gray-600 rounded-md p-1 cursor-pointer text-xs font-bold leading-none hover:bg-gray-100 transition"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-2 max-h-60 overflow-y-auto pr-1">
+                {allotmentPopover.items.map((item, idx) => (
+                  <div
+                    key={item.id || idx}
+                    className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-bold bg-white text-slate-900 border border-slate-300 shadow-2xs uppercase">
+                        {item.vehicleNo}
+                      </span>
+                      {item.transportLabel && (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-[#536EFF] border border-indigo-100">
+                          {item.transportLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs text-gray-700 pt-0.5">
+                      <RiSteering2Fill className="text-emerald-600 text-sm shrink-0" />
+                      <span className="font-semibold capitalize truncate">
+                        {item.driverName}
+                      </span>
+                      {item.driverPhone && (
+                        <span className="text-[11px] text-gray-400 shrink-0">
+                          ({item.driverPhone})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2.5 mt-2.5 border-t border-gray-100 flex items-center justify-between">
+                <span className="text-[11px] text-gray-400 font-medium">
+                  Total Vehicles: {allotmentPopover.items.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = allotmentPopover.booking?.raw
+                      ? {
+                          ...allotmentPopover.booking,
+                          ...allotmentPopover.booking.raw,
+                        }
+                      : allotmentPopover.booking;
+                    setAllotmentPopover(null);
+                    handleAllotment(target);
+                  }}
+                  className="text-xs font-semibold text-[#536EFF] hover:text-[#3e56db] hover:underline cursor-pointer flex items-center gap-1"
+                >
+                  Manage Allotment →
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

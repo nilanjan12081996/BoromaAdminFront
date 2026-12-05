@@ -25,6 +25,10 @@ export const createCompanyOperator = createAsyncThunk(
         email: (userInput?.email || userInput?.admin_email || "").trim().toLowerCase(),
         mobile: (userInput?.mobile || userInput?.phone || userInput?.admin_phone || "").trim(),
       };
+      const companyId = userInput?.company_id ?? userInput?.companyId;
+      if (companyId !== undefined && companyId !== null && companyId !== "") {
+        payload.company_id = Number(companyId) || companyId;
+      }
 
       const response = await nodeApi.post("/company-operator/create", payload);
       if (
@@ -73,6 +77,10 @@ export const getAllCompanyOperators = createAsyncThunk(
       }
       if (params?.limit) {
         queryParams.append("limit", params.limit);
+      }
+      const companyId = params?.company_id ?? params?.companyId;
+      if (companyId !== undefined && companyId !== null && companyId !== "") {
+        queryParams.append("company_id", companyId);
       }
 
       const queryString = queryParams.toString();
@@ -139,6 +147,10 @@ export const updateCompanyOperator = createAsyncThunk(
       if (userInput?.is_approved !== undefined) payload.is_approved = Number(userInput.is_approved);
       if (userInput?.password && String(userInput.password).trim()) {
         payload.password = String(userInput.password).trim();
+      }
+      const companyId = userInput?.company_id ?? userInput?.companyId;
+      if (companyId !== undefined && companyId !== null && companyId !== "") {
+        payload.company_id = Number(companyId) || companyId;
       }
 
       const response = await nodeApi.patch(`/company-operator/update/${id}`, payload);

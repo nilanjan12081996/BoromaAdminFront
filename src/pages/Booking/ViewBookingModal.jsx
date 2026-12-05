@@ -1,5 +1,5 @@
 import { Button, Modal } from "flowbite-react";
-import { HiOutlineEye, HiOutlineMail, HiOutlinePhone, HiOutlineCalendar, HiOutlineLocationMarker } from "react-icons/hi";
+import { HiOutlineEye, HiOutlineMail, HiOutlinePhone, HiOutlineCalendar, HiOutlineLocationMarker, HiOutlineOfficeBuilding } from "react-icons/hi";
 import { MdDirectionsCar, MdAirlineSeatReclineExtra, MdCommute, MdCheckCircle, MdPending } from "react-icons/md";
 import { BiSolidMessageSquareEdit } from "react-icons/bi";
 
@@ -99,22 +99,34 @@ const ViewBookingModal = ({ isOpen, onClose, booking, onOpenEdit }) => {
           <div className="flex items-center gap-2 pb-2 mb-3 border-b border-gray-100">
             <span className="w-2 h-2 rounded-full bg-[#bf0300]" />
             <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700">
-              Guest Information
+              Guest & Company Information
             </h4>
           </div>
 
-          <div className="flex items-center gap-3.5 mb-3">
-            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#bf0300] to-[#7a0605] text-white font-bold text-base flex items-center justify-center shrink-0 shadow-2xs">
-              {getInitials(booking.guest_name)}
+          <div className="flex items-center justify-between gap-3.5 mb-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#bf0300] to-[#7a0605] text-white font-bold text-base flex items-center justify-center shrink-0 shadow-2xs">
+                {getInitials(booking.guest_name)}
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-gray-900 capitalize truncate">
+                  {booking.guest_name || "—"}
+                </h3>
+                <span className="text-xs text-gray-500 font-medium">
+                  Guest ID: #{booking.guest_id || booking.id}
+                </span>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h3 className="text-base font-bold text-gray-900 capitalize truncate">
-                {booking.guest_name || "—"}
-              </h3>
-              <span className="text-xs text-gray-500 font-medium">
-                Guest ID: #{booking.guest_id || booking.id}
-              </span>
-            </div>
+
+            {(booking.company?.company_name || booking.company_name) &&
+              (booking.company?.company_name || booking.company_name) !== "—" && (
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-100 shrink-0">
+                  <HiOutlineOfficeBuilding className="text-[#536EFF] text-sm shrink-0" />
+                  <span className="text-xs font-semibold text-gray-800 capitalize">
+                    {booking.company?.company_name || booking.company_name}
+                  </span>
+                </div>
+              )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-gray-100 text-xs">

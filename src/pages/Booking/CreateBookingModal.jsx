@@ -11,6 +11,7 @@ import {
   HiOutlinePhone,
   HiOutlineCalendar,
   HiOutlineLocationMarker,
+  HiOutlineOfficeBuilding,
 } from "react-icons/hi";
 import { MdAirlineSeatReclineExtra } from "react-icons/md";
 import nodeApi from "../../store/nodeApi";
@@ -42,6 +43,8 @@ const CreateBookingModal = ({ isOpen, onClose, onBookingCreated }) => {
 
   const [submitting, setSubmitting] = useState(false);
   const [loadingDropdowns, setLoadingDropdowns] = useState(false);
+  const [loadingCompanies, setLoadingCompanies] = useState(false);
+  const [companies, setCompanies] = useState([]);
   const [vehicleTypes, setVehicleTypes] = useState(DEFAULT_VEHICLE_TYPES);
   const [transportTypes, setTransportTypes] = useState(DEFAULT_TRANSPORT_TYPES);
 
@@ -52,6 +55,7 @@ const CreateBookingModal = ({ isOpen, onClose, onBookingCreated }) => {
     formState: { errors },
   } = useForm({
     defaultValues: {
+      company_id: "",
       guest_name: "",
       email: "",
       mobile: "",
@@ -65,19 +69,46 @@ const CreateBookingModal = ({ isOpen, onClose, onBookingCreated }) => {
     },
   });
 
-  // Fetch dynamic Car Types and Transport Types from backend API
+  // Fetch active Companies + dynamic Car Types and Transport Types from backend API
   useEffect(() => {
     if (!isOpen) return;
 
     let isMounted = true;
     setLoadingDropdowns(true);
+    setLoadingCompanies(true);
 
-    const fetchCategories = async () => {
+    const fetchDropdownData = async () => {
       try {
-        const res = await nodeApi.get("/category/by-short-name");
-        const groups = res?.data?.data || {};
+        const [catRes, compRes] = await Promise.allSettled([
+          nodeApi.get("/category/by-short-name"),
+          nodeApi.get("/company/get-all"),
+        ]);
 
         if (!isMounted) return;
+
+        if (compRes.status === "fulfilled") {
+          const rawCompanies =
+            compRes.value?.data?.data ||
+            compRes.value?.data?.companies ||
+            compRes.value?.data?.result ||
+            (Array.isArray(compRes.value?.data) ? compRes.value.data : []);
+          const activeCompanies = Array.isArray(rawCompanies)
+            ? rawCompanies.filter(
+                (c) =>
+                  c &&
+                  Number(c.status) !== 0 &&
+                  c.status !== false &&
+                  c.isActive !== false
+              )
+            : [];
+          setCompanies(activeCompanies);
+        } else {
+          setCompanies([]);
+        }
+        setLoadingCompanies(false);
+
+        const groups =
+          catRes.status === "fulfilled" ? catRes.value?.data?.data || {} : {};
 
         // 1. TRANSPORT TYPES (Transport_Type from backend: e.g. Bus, Car)
         const rawTransports = groups.Transport_Type || groups.transport_type || [];
@@ -111,13 +142,16 @@ const CreateBookingModal = ({ isOpen, onClose, onBookingCreated }) => {
         setTransportTypes(parsedTransports);
         setVehicleTypes(parsedVehicleTypes);
       } catch (err) {
-        console.error("Error fetching dynamic categories:", err);
+        console.error("Error fetching dynamic dropdowns:", err);
       } finally {
-        if (isMounted) setLoadingDropdowns(false);
+        if (isMounted) {
+          setLoadingDropdowns(false);
+          setLoadingCompanies(false);
+        }
       }
     };
 
-    fetchCategories();
+    fetchDropdownData();
 
     return () => {
       isMounted = false;
@@ -140,7 +174,13 @@ const CreateBookingModal = ({ isOpen, onClose, onBookingCreated }) => {
       : Number(data.transport_type);
     const finalTransportTypeName = selectedTransport?.label || "—";
 
+    const selectedCompany = companies.find(
+      (c) => String(c.id) === String(data.company_id)
+    );
+
     const payload = {
+      company_id: Number(data.company_id),
+      company: selectedCompany || null,
       guest_name: data.guest_name.trim(),
       email: data.email.trim().toLowerCase(),
       mobile: data.mobile.trim(),
@@ -220,6 +260,47 @@ const CreateBookingModal = ({ isOpen, onClose, onBookingCreated }) => {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Company Selection */}
+              <div className="md:col-span-2">
+                <div className="mb-1 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <HiOutlineOfficeBuilding className="text-[#bf0300] text-sm" />
+                    <Label
+                      htmlFor="company_id"
+                      value="Company"
+                      className="font-medium text-gray-700 text-xs"
+                    />
+                    <span className="text-red-500">*</span>
+                    {loadingCompanies && <Spinner size="xs" color="purple" />}
+                  </div>
+                </div>
+                <Select
+                  id="company_id"
+                  {...register("company_id", {
+                    required: "Please select a company",
+                  })}
+                  color={errors.company_id ? "failure" : "gray"}
+                >
+                  <option value="">
+                    {loadingCompanies
+                      ? "Loading companies..."
+                      : companies.length === 0
+                      ? "No active companies available"
+                      : "Select Company"}
+                  </option>
+                  {companies.map((comp) => (
+                    <option key={comp.id} value={comp.id}>
+                      {comp.company_name || comp.name}
+                    </option>
+                  ))}
+                </Select>
+                {errors.company_id && (
+                  <p className="text-red-500 text-xs mt-1">
+                    {errors.company_id.message}
+                  </p>
+                )}
+              </div>
+
               {/* Guest Name */}
               <div className="md:col-span-2">
                 <div className="mb-1 block">

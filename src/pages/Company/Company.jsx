@@ -17,6 +17,7 @@ import {
   getAllCompany,
   deleteCompany,
 } from "../../Reducer/CompanySlice";
+import { getAllCompanyOperators } from "../../Reducer/CompanyOperatorSlice";
 
 import AddCompanyModal from "./AddCompanyModal";
 import EditCompanyModal from "./EditCompanyModal";
@@ -53,6 +54,9 @@ const Company = () => {
   const { companyList } = useSelector(
     (state) => state?.company || {}
   );
+  const { operatorList } = useSelector(
+    (state) => state?.companyOperator || {}
+  );
 
   // Grid API reference for search filtering
   const gridRef = useRef(null);
@@ -88,6 +92,7 @@ const Company = () => {
     if (!hasFetchedRef.current) {
       hasFetchedRef.current = true;
       dispatch(getAllCompany());
+      dispatch(getAllCompanyOperators());
     }
   }, [dispatch]);
 
@@ -335,16 +340,33 @@ const Company = () => {
   const rowData = useMemo(() => {
     // eslint-disable-next-line no-unused-vars
     const _tick = adminsRefreshTick;
-    return companies.map((c) => ({
-      id: c.id,
-      company_name: c.company_name,
-      company_email: c.company_email,
-      vehicles: companyVehiclesMap[c.id] || [],
-      adminCount: getStoredCompanyAdmins(c.id).length,
-      status: c.status === 1,
-      raw: c,
-    }));
-  }, [companies, companyVehiclesMap, adminsRefreshTick]);
+    const liveOps = Array.isArray(operatorList) ? operatorList : [];
+
+    return companies.map((c) => {
+      const storedCount = getStoredCompanyAdmins(c.id).length;
+      const backendOpCount = liveOps.filter((op) => {
+        const opCid = op?.company_id ?? op?.companyId ?? op?.company?.id ?? null;
+        return opCid !== null && Number(opCid) === Number(c.id);
+      }).length;
+      const rawAdmins =
+        c?.raw?.admins ||
+        c?.raw?.operators ||
+        c?.raw?.company_operators ||
+        c?.raw?.companyOperators ||
+        [];
+      const rawCount = Array.isArray(rawAdmins) ? rawAdmins.length : 0;
+
+      return {
+        id: c.id,
+        company_name: c.company_name,
+        company_email: c.company_email,
+        vehicles: companyVehiclesMap[c.id] || [],
+        adminCount: Math.max(storedCount, backendOpCount, rawCount),
+        status: c.status === 1,
+        raw: c,
+      };
+    });
+  }, [companies, companyVehiclesMap, adminsRefreshTick, operatorList]);
 
   /**
    * Column Definitions for AG Grid

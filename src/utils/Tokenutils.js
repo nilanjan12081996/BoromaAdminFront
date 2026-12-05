@@ -37,7 +37,7 @@ export const decodeToken = (encodedToken) => {
         const parts = saltedToken.split(SEPARATOR);
         
     
-        if (parts.length === 2) {
+        if (parts.length === 2 && parts[1] && parts[1].trim().length > 0) {
             return parts[1]; 
         }
         

@@ -93,12 +93,18 @@ export const persistBookings = (list) => {
   }
 };
 
-// 1. GET ALL BOOKINGS (?search=&status=&date=&transport_type=&car_type=&page=&limit=)
+// 1. GET ALL BOOKINGS (?search=&status=&company_id=&date=&transport_type=&vehicle_type=&page=&limit=)
 export const getAllBookings = createAsyncThunk(
   "booking/getAllBookings",
-  async (queryParams = {}) => {
+  async (queryParams = {}, { rejectWithValue }) => {
     try {
-      const res = await nodeApi.get("/booking/getAll", { params: queryParams });
+      const cleanParams = {};
+      Object.entries(queryParams || {}).forEach(([key, val]) => {
+        if (val !== undefined && val !== null && val !== "") {
+          cleanParams[key] = val;
+        }
+      });
+      const res = await nodeApi.get("/booking/getAll", { params: cleanParams });
       const bookingsArray =
         res?.data?.data?.bookings ||
         res?.data?.data ||
@@ -109,6 +115,11 @@ export const getAllBookings = createAsyncThunk(
         return { success: true, data: bookingsArray, rawData: res.data };
       }
     } catch (apiErr) {
+      if (apiErr?.response) {
+        return rejectWithValue(
+          apiErr.response.data || { message: apiErr.message || "Failed to fetch bookings" }
+        );
+      }
       console.info("Using local bookings storage fallback (API not yet active):", apiErr?.message);
     }
     const local = loadStoredBookings();
@@ -137,13 +148,19 @@ export const getBookingById = createAsyncThunk(
 // 2. CREATE / SAVE BOOKING (Unified API for Guest + Booking)
 export const createBooking = createAsyncThunk(
   "booking/createBooking",
-  async (bookingData) => {
+  async (bookingData, { rejectWithValue }) => {
     try {
       const res = await nodeApi.post("/booking/save", bookingData);
       if (res?.data?.data || res?.data?.booking || res?.data?.success) {
         return res.data;
       }
+      return rejectWithValue(res?.data || { message: "Failed to create booking" });
     } catch (apiErr) {
+      if (apiErr?.response) {
+        return rejectWithValue(
+          apiErr.response.data || { message: apiErr.message || "Failed to create booking" }
+        );
+      }
       console.info("Saving booking to local storage fallback:", apiErr?.message);
     }
 
@@ -154,6 +171,8 @@ export const createBooking = createAsyncThunk(
     const newBooking = {
       id: newId,
       guest_id: newId,
+      company_id: bookingData.company_id ? Number(bookingData.company_id) : null,
+      company: bookingData.company || null,
       booking_id:
         bookingData.booking_id ||
         `BK-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(newId).padStart(3, "0")}`,
@@ -180,13 +199,19 @@ export const createBooking = createAsyncThunk(
 // 3. UPDATE BOOKING (Unified API to update Booking + Guest details)
 export const updateBooking = createAsyncThunk(
   "booking/updateBooking",
-  async ({ id, ...bookingData }) => {
+  async ({ id, ...bookingData }, { rejectWithValue }) => {
     try {
       const res = await nodeApi.put(`/booking/update/${id}`, bookingData);
       if (res?.data?.data || res?.data?.success) {
         return res.data;
       }
+      return rejectWithValue(res?.data || { message: "Failed to update booking" });
     } catch (apiErr) {
+      if (apiErr?.response) {
+        return rejectWithValue(
+          apiErr.response.data || { message: apiErr.message || "Failed to update booking" }
+        );
+      }
       console.info("Updating booking in local storage fallback:", apiErr?.message);
     }
 
@@ -221,18 +246,27 @@ export const updateBooking = createAsyncThunk(
 // 4. TOGGLE BOOKING STATUS
 export const toggleBookingStatus = createAsyncThunk(
   "booking/toggleBookingStatus",
-  async (id) => {
+  async (id, { getState, rejectWithValue }) => {
     try {
       // Toggle using PUT /booking/update/:id
-      const current = loadStoredBookings();
-      const existing = current.find((b) => b.id === id);
+      const stateBookings = getState()?.booking?.bookings;
+      const current = Array.isArray(stateBookings) && stateBookings.length > 0
+        ? stateBookings
+        : loadStoredBookings();
+      const existing = current.find((b) => Number(b.id) === Number(id));
       const nextStatus = existing && Number(existing.status) === 1 ? 0 : 1;
 
       const res = await nodeApi.put(`/booking/update/${id}`, { status: nextStatus });
       if (res?.data?.data || res?.data?.success) {
         return res.data;
       }
+      return rejectWithValue(res?.data || { message: "Failed to update booking status" });
     } catch (apiErr) {
+      if (apiErr?.response) {
+        return rejectWithValue(
+          apiErr.response.data || { message: apiErr.message || "Failed to update booking status" }
+        );
+      }
       console.info("Toggling booking status in local storage fallback:", apiErr?.message);
     }
 
@@ -255,13 +289,19 @@ export const toggleBookingStatus = createAsyncThunk(
 // 5. DELETE BOOKING
 export const deleteBooking = createAsyncThunk(
   "booking/deleteBooking",
-  async (id) => {
+  async (id, { rejectWithValue }) => {
     try {
       const res = await nodeApi.delete(`/booking/delete/${id}`);
       if (res?.data?.success || res?.status === 200) {
         return { success: true, id };
       }
+      return rejectWithValue(res?.data || { message: "Failed to delete booking" });
     } catch (apiErr) {
+      if (apiErr?.response) {
+        return rejectWithValue(
+          apiErr.response.data || { message: apiErr.message || "Failed to delete booking" }
+        );
+      }
       console.info("Deleting booking from local storage fallback:", apiErr?.message);
     }
 

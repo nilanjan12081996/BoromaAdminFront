@@ -138,6 +138,7 @@ const AddCompanyModal = ({ isOpen, onClose, onCompanyAdded }) => {
               full_name: adm.admin_name,
               email: adm.admin_email,
               mobile: adm.admin_phone,
+              ...(createdData?.id ? { company_id: createdData.id } : {}),
             })
           );
 

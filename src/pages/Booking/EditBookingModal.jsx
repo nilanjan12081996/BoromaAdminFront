@@ -11,6 +11,7 @@ import {
   HiOutlinePhone,
   HiOutlineCalendar,
   HiOutlineLocationMarker,
+  HiOutlineOfficeBuilding,
 } from "react-icons/hi";
 import { MdAirlineSeatReclineExtra } from "react-icons/md";
 import nodeApi from "../../store/nodeApi";
@@ -73,6 +74,8 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
 
   const [submitting, setSubmitting] = useState(false);
   const [loadingDropdowns, setLoadingDropdowns] = useState(false);
+  const [loadingCompanies, setLoadingCompanies] = useState(false);
+  const [companies, setCompanies] = useState([]);
   const [vehicleTypes, setVehicleTypes] = useState(DEFAULT_VEHICLE_TYPES);
   const [transportTypes, setTransportTypes] = useState(DEFAULT_TRANSPORT_TYPES);
 
@@ -85,6 +88,7 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
     formState: { errors },
   } = useForm({
     defaultValues: {
+      company_id: "",
       guest_name: "",
       email: "",
       mobile: "",
@@ -98,19 +102,48 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
     },
   });
 
-  // Fetch dynamic categories from backend
+  // Fetch companies & dynamic categories from backend
   useEffect(() => {
     if (!isOpen) return;
 
     let isMounted = true;
     setLoadingDropdowns(true);
+    setLoadingCompanies(true);
 
-    const fetchCategories = async () => {
+    const fetchDropdownData = async () => {
       try {
-        const res = await nodeApi.get("/category/by-short-name");
-        const groups = res?.data?.data || {};
+        const [catRes, compRes] = await Promise.allSettled([
+          nodeApi.get("/category/by-short-name"),
+          nodeApi.get("/company/get-all"),
+        ]);
 
         if (!isMounted) return;
+
+        if (compRes.status === "fulfilled") {
+          const rawCompanies =
+            compRes.value?.data?.data ||
+            compRes.value?.data?.companies ||
+            compRes.value?.data?.result ||
+            (Array.isArray(compRes.value?.data) ? compRes.value.data : []);
+          const currentCompanyId =
+            booking?.company_id ?? booking?.company?.id ?? null;
+
+          const filteredCompanies = Array.isArray(rawCompanies)
+            ? rawCompanies.filter(
+                (c) =>
+                  c &&
+                  (Number(c.status) !== 0 && c.status !== false && c.isActive !== false ||
+                    (currentCompanyId && Number(c.id) === Number(currentCompanyId)))
+              )
+            : [];
+          setCompanies(filteredCompanies);
+        } else {
+          setCompanies([]);
+        }
+        setLoadingCompanies(false);
+
+        const groups =
+          catRes.status === "fulfilled" ? catRes.value?.data?.data || {} : {};
 
         // Transport Types (Transport_Type from backend: e.g. Bus, Car)
         const rawTransports = groups.Transport_Type || groups.transport_type || [];
@@ -144,18 +177,21 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
         setTransportTypes(parsedTransports);
         setVehicleTypes(parsedVehicleTypes);
       } catch (err) {
-        console.error("Error fetching categories in EditModal:", err);
+        console.error("Error fetching dropdowns in EditModal:", err);
       } finally {
-        if (isMounted) setLoadingDropdowns(false);
+        if (isMounted) {
+          setLoadingDropdowns(false);
+          setLoadingCompanies(false);
+        }
       }
     };
 
-    fetchCategories();
+    fetchDropdownData();
 
     return () => {
       isMounted = false;
     };
-  }, [isOpen]);
+  }, [isOpen, booking?.company_id, booking?.company?.id]);
 
   // Synchronize form fields whenever booking, vehicleTypes, or transportTypes change
   useEffect(() => {
@@ -192,7 +228,11 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
       if (matchedTrans) break;
     }
 
+    const currentCompanyId =
+      booking.company_id ?? booking.company?.id ?? "";
+
     reset({
+      company_id: currentCompanyId ? String(currentCompanyId) : "",
       guest_name: booking.guest_name || "",
       email: booking.email || "",
       mobile: booking.mobile || "",
@@ -225,6 +265,7 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
 
     const payload = {
       id: booking.id,
+      company_id: Number(data.company_id),
       guest_name: data.guest_name.trim(),
       email: data.email.trim().toLowerCase(),
       mobile: data.mobile.trim(),
@@ -305,6 +346,46 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Company Selection */}
+              <div className="md:col-span-2">
+                <div className="mb-1 flex items-center gap-1.5">
+                  <HiOutlineOfficeBuilding className="text-[#bf0300] text-sm" />
+                  <Label
+                    htmlFor="edit_company_id"
+                    value="Company"
+                    className="font-medium text-gray-700 text-xs"
+                  />
+                  <span className="text-red-500">*</span>
+                  {loadingCompanies && <Spinner size="xs" color="purple" />}
+                </div>
+                <Select
+                  id="edit_company_id"
+                  {...register("company_id", {
+                    required: "Please select a company",
+                  })}
+                  value={watch("company_id") || ""}
+                  onChange={(e) => {
+                    setValue("company_id", e.target.value, { shouldValidate: true });
+                  }}
+                  color={errors.company_id ? "failure" : "gray"}
+                >
+                  <option value="">
+                    {loadingCompanies ? "Loading companies..." : "Select Company"}
+                  </option>
+                  {companies.map((comp) => (
+                    <option key={comp.id} value={comp.id}>
+                      {comp.company_name || comp.name}
+                      {Number(comp.status) === 0 ? " (Inactive)" : ""}
+                    </option>
+                  ))}
+                </Select>
+                {errors.company_id && (
+                  <p className="text-red-500 text-xs mt-1">
+                    {errors.company_id.message}
+                  </p>
+                )}
+              </div>
+
               {/* Guest Name */}
               <div className="md:col-span-2">
                 <div className="mb-1 block">
