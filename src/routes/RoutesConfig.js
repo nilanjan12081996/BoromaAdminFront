@@ -121,11 +121,14 @@ const allRoutes = [
   // },
 
   {
+<<<<<<< HEAD
     path: '/booking',
     element: <Navigate to="/ondemandbooking" replace />,
   },
 
     {
+=======
+>>>>>>> f69e1210500ad0d66943ecbd00e8503eaf3ed4b5
     path: '/ondemandbooking',
     element: <InsideLayout />,
     children: [
