@@ -51,6 +51,8 @@ const DEFAULT_MENU_ITEMS: MenuItem[] = [
   { id: 1, name: 'Dashboard', shortName: 'dashboard' },
   { id: 2, name: 'Finance', shortName: 'finance' },
   { id: 3, name: 'Booking', shortName: 'booking' },
+  { id: 14, name: 'On Demand Booking', shortName: 'ondemandbooking', parentId: 3, url: '/ondemandbooking' },
+  { id: 15, name: 'Fixed Booking', shortName: 'fixedbooking', parentId: 3, url: '/fixedbooking' },
   { id: 4, name: 'Maintainance', shortName: 'maintainance' },
   { id: 5, name: 'Transport', shortName: 'transport', url: '/transport' },
   { id: 9, name: 'Vehicle Documents', shortName: 'vehicle-documents', url: '/vehicle-documents' },

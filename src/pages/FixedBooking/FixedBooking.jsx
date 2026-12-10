@@ -1,0 +1,608 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Button, Select, TextInput } from "flowbite-react";
+import { ToastContainer, toast } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
+import { AgGridReact } from "ag-grid-react";
+import "ag-grid-community/styles/ag-grid.css";
+import "ag-grid-community/styles/ag-theme-alpine.css";
+
+import { CgAdd } from "react-icons/cg";
+import {
+  HiOutlineClipboardCheck,
+  HiOutlineClock,
+  HiOutlineOfficeBuilding,
+  HiOutlinePhone,
+  HiOutlineSearch,
+  HiOutlineUser,
+} from "react-icons/hi";
+import {
+  MdAirlineSeatReclineExtra,
+  MdCheckCircle,
+  MdDelete,
+  MdDirectionsCar,
+} from "react-icons/md";
+import { RiSteering2Fill } from "react-icons/ri";
+import { BiSolidMessageSquareEdit } from "react-icons/bi";
+import { FaCalendarCheck } from "react-icons/fa";
+
+import { useDispatch, useSelector } from "react-redux";
+import {
+  deleteFixedBooking,
+  getAllFixedBookings,
+} from "../../Reducer/FixedBookingSlice";
+import nodeApi from "../../store/nodeApi";
+
+import CreateFixedBookingModal from "./CreateFixedBookingModal";
+import EditFixedBookingModal from "./EditFixedBookingModal";
+import DeleteFixedBookingModal from "./DeleteFixedBookingModal";
+import FixedBookingStatusToggle from "./FixedBookingStatusToggle";
+import { extractVehicleMeta, formatTime12h } from "./fixedBookingHelpers";
+
+const FixedBooking = () => {
+  const navigate = useNavigate();
+  const dispatch = useDispatch();
+  const { fixedBookings } = useSelector((state) => state?.fixedBooking || {});
+
+  const gridRef = useRef(null);
+  const [quickFilterText, setQuickFilterText] = useState("");
+  const [companies, setCompanies] = useState([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState("");
+
+  const [openCreateModal, setOpenCreateModal] = useState(false);
+  const [openEditModal, setOpenEditModal] = useState(false);
+  const [openDeleteModal, setOpenDeleteModal] = useState(false);
+
+  const [selectedFixedBooking, setSelectedFixedBooking] = useState(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+
+  const fetchFixedBookings = useCallback(
+    (companyIdOverride = selectedCompanyId) => {
+      const params = {};
+      if (companyIdOverride) {
+        params.company_id = companyIdOverride;
+      }
+      dispatch(getAllFixedBookings(params));
+    },
+    [dispatch, selectedCompanyId]
+  );
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchCompanies = async () => {
+      try {
+        const res = await nodeApi.get("/company/get-all");
+        if (!isMounted) return;
+        const list =
+          res?.data?.data ||
+          res?.data?.companies ||
+          res?.data?.result ||
+          (Array.isArray(res?.data) ? res.data : []);
+        setCompanies(Array.isArray(list) ? list : []);
+      } catch (err) {
+        console.error("Error fetching companies in FixedBooking:", err);
+      }
+    };
+    fetchCompanies();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    fetchFixedBookings();
+  }, [fetchFixedBookings]);
+
+  const handleOpenCreate = useCallback(() => {
+    setOpenCreateModal(true);
+  }, []);
+
+  const handleOpenEdit = useCallback((item) => {
+    setSelectedFixedBooking(item);
+    setOpenEditModal(true);
+  }, []);
+
+  const handleOpenDelete = useCallback((item) => {
+    setSelectedFixedBooking(item);
+    setOpenDeleteModal(true);
+  }, []);
+
+  const handleAllotment = useCallback(
+    (item) => {
+      if (!item?.id) return;
+      navigate(`/fixedbooking/allotment/${item.id}`, {
+        state: { fixedBooking: item.raw || item },
+      });
+    },
+    [navigate]
+  );
+
+  const handleConfirmDelete = async () => {
+    if (!selectedFixedBooking?.id) return;
+    setDeleteLoading(true);
+    try {
+      const res = await dispatch(deleteFixedBooking(selectedFixedBooking.id));
+      if (res?.meta?.requestStatus === "fulfilled" || res?.payload?.success) {
+        toast.success(
+          `Fixed Booking ${selectedFixedBooking.fixed_booking_code || `#${selectedFixedBooking.id}`} deleted successfully!`
+        );
+        setOpenDeleteModal(false);
+        setSelectedFixedBooking(null);
+      } else {
+        toast.error(
+          res?.payload?.message || "Failed to delete fixed booking."
+        );
+      }
+    } catch (err) {
+      console.error("Delete fixed booking error:", err);
+      toast.error("Failed to delete fixed booking. Please try again.");
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+  const stats = useMemo(() => {
+    const list = Array.isArray(fixedBookings) ? fixedBookings : [];
+    const total = list.length;
+    const active = list.filter((b) => Number(b.status) !== 0).length;
+    const allotted = list.filter(
+      (b) => Number(b.status) !== 0 && (b.driver_id || b.driver?.id)
+    ).length;
+    return { total, active, allotted };
+  }, [fixedBookings]);
+
+  const rowData = useMemo(() => {
+    if (!Array.isArray(fixedBookings)) return [];
+    return fixedBookings.map((b) => {
+      const companyObj = b.company || {};
+      const vehicleObj = b.vehicle || {};
+      const driverObj = b.driver || {};
+      const { transportType, vehicleType } = extractVehicleMeta(vehicleObj);
+
+      const openingTime = b.opening_time || b.openning_time || null;
+      const closeTime = b.close_time || null;
+      const driverId = b.driver_id ?? driverObj.id ?? null;
+      const driverName = driverObj.driver_name || "";
+      const driverPhone = driverObj.driver_phone || "";
+      const isActive = Number(b.status) !== 0;
+      const isAllotted = isActive && Boolean(b.transport_id) && Boolean(driverId);
+
+      const timingsText =
+        openingTime || closeTime
+          ? `${formatTime12h(openingTime)} - ${formatTime12h(closeTime)}`
+          : "—";
+
+      return {
+        id: b.id,
+        fixed_booking_code: `FB-${String(b.id).padStart(4, "0")}`,
+        company_id: b.company_id ?? companyObj.id ?? null,
+        company_name: companyObj.company_name || "—",
+        company_email: companyObj.company_email || "",
+        transport_id: b.transport_id ?? vehicleObj.id ?? null,
+        vehicle_no: vehicleObj.vehicle_no || "—",
+        no_of_seat: vehicleObj.no_of_seat || null,
+        vehicle_type: vehicleType,
+        transport_type: transportType,
+        driver_id: driverId,
+        driver_name: driverName || "Not Assigned",
+        driver_phone: driverPhone,
+        opening_time: openingTime,
+        close_time: closeTime,
+        timings_text: timingsText,
+        is_allotted: isAllotted,
+        allotment_status: isAllotted
+          ? "Allotted"
+          : isActive
+          ? "Pending Driver"
+          : "Inactive",
+        status: isActive,
+        raw: b,
+      };
+    });
+  }, [fixedBookings]);
+
+  const columnDefs = useMemo(
+    () => [
+      {
+        field: "fixed_booking_code",
+        headerName: "BOOKING ID",
+        sortable: true,
+        filter: true,
+        minWidth: 120,
+        flex: 0.75,
+        cellStyle: { paddingLeft: "12px", paddingRight: "8px" },
+        cellRenderer: (params) => (
+          <div className="flex items-center h-full py-1">
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-bold bg-indigo-50 text-[#536EFF] border border-indigo-200">
+              {params?.value || "—"}
+            </span>
+          </div>
+        ),
+      },
+      {
+        field: "company_name",
+        headerName: "COMPANY",
+        sortable: true,
+        filter: true,
+        minWidth: 170,
+        flex: 1.1,
+        cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
+        cellRenderer: (params) => {
+          const companyName = params?.value || "—";
+          return (
+            <div className="flex items-center gap-2 h-full py-1">
+              <div className="w-7 h-7 rounded-lg bg-red-50 flex items-center justify-center text-[#bf0300] shrink-0 border border-red-100">
+                <HiOutlineOfficeBuilding className="text-sm" />
+              </div>
+              <span
+                className="text-gray-800 text-xs font-semibold truncate capitalize"
+                title={companyName}
+              >
+                {companyName}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        field: "vehicle_no",
+        headerName: "RESERVED VEHICLE",
+        sortable: true,
+        filter: true,
+        minWidth: 195,
+        flex: 1.25,
+        cellStyle: {
+          paddingLeft: "10px",
+          paddingRight: "8px",
+          lineHeight: "normal",
+          display: "flex",
+          alignItems: "center",
+        },
+        cellRenderer: (params) => {
+          const row = params?.data;
+          return (
+            <div className="flex flex-col justify-center gap-1 min-w-0">
+              <div className="flex items-center gap-1.5">
+                <MdDirectionsCar className="text-[#536EFF] text-sm shrink-0" />
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300 uppercase">
+                  {row?.vehicle_no || "—"}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-[11px] text-gray-500">
+                <span className="truncate">{row?.vehicle_type || "—"}</span>
+                {row?.no_of_seat && (
+                  <span className="inline-flex items-center gap-0.5 font-semibold text-gray-600 shrink-0">
+                    <MdAirlineSeatReclineExtra className="text-xs text-[#536EFF]" />
+                    {row.no_of_seat}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        field: "transport_type",
+        headerName: "TRANSPORT TYPE",
+        sortable: true,
+        filter: true,
+        minWidth: 130,
+        flex: 0.85,
+        cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
+        cellRenderer: (params) => (
+          <div className="flex items-center h-full py-1">
+            <span className="text-xs font-medium text-gray-700 truncate">
+              {params?.value || "—"}
+            </span>
+          </div>
+        ),
+      },
+      {
+        field: "driver_name",
+        headerName: "ASSIGNED DRIVER",
+        sortable: true,
+        filter: true,
+        minWidth: 185,
+        flex: 1.2,
+        cellStyle: {
+          paddingLeft: "10px",
+          paddingRight: "8px",
+          lineHeight: "normal",
+          display: "flex",
+          alignItems: "center",
+        },
+        cellRenderer: (params) => {
+          const row = params?.data;
+          if (!row?.driver_id) {
+            return (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                <HiOutlineUser className="text-xs" />
+                Not Assigned
+              </span>
+            );
+          }
+          return (
+            <div className="flex flex-col justify-center gap-0.5 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <RiSteering2Fill className="text-emerald-600 text-sm shrink-0" />
+                <span className="text-xs font-semibold text-gray-800 truncate capitalize">
+                  {row.driver_name}
+                </span>
+              </div>
+              {row.driver_phone && (
+                <div className="flex items-center gap-1 text-[11px] text-gray-500">
+                  <HiOutlinePhone className="text-xs text-emerald-600 shrink-0" />
+                  <span className="truncate">{row.driver_phone}</span>
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        field: "timings_text",
+        headerName: "SHIFT TIMINGS",
+        sortable: true,
+        filter: true,
+        minWidth: 175,
+        flex: 1.1,
+        cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
+        cellRenderer: (params) => (
+          <div className="flex items-center gap-1.5 h-full py-1">
+            <HiOutlineClock className="text-indigo-500 text-sm shrink-0" />
+            <span className="text-xs font-semibold text-gray-800 whitespace-nowrap">
+              {params?.value || "—"}
+            </span>
+          </div>
+        ),
+      },
+      {
+        field: "allotment_status",
+        headerName: "ALLOTMENT",
+        sortable: true,
+        filter: true,
+        minWidth: 140,
+        flex: 0.9,
+        cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
+        cellRenderer: (params) => {
+          const row = params?.data;
+          if (row?.is_allotted) {
+            return (
+              <div className="flex items-center h-full py-1">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-50 text-green-700 border border-green-200 whitespace-nowrap">
+                  <MdCheckCircle className="text-xs shrink-0" />
+                  Allotted
+                </span>
+              </div>
+            );
+          }
+          if (row?.status) {
+            return (
+              <div className="flex items-center h-full py-1">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+                  <HiOutlineClock className="text-xs shrink-0" />
+                  Pending Driver
+                </span>
+              </div>
+            );
+          }
+          return (
+            <div className="flex items-center h-full py-1">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-500 border border-gray-200 whitespace-nowrap">
+                Inactive
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        field: "status",
+        headerName: "STATUS",
+        sortable: true,
+        filter: false,
+        minWidth: 145,
+        flex: 0.85,
+        cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
+        cellRenderer: FixedBookingStatusToggle,
+      },
+      {
+        headerName: "ACTIONS",
+        field: "actions",
+        minWidth: 265,
+        flex: 1.35,
+        sortable: false,
+        filter: false,
+        cellStyle: { paddingLeft: "8px", paddingRight: "10px" },
+        cellRenderer: (params) => {
+          const row = params?.data;
+          const item = row?.raw ? { ...row, ...row.raw } : row;
+          return (
+            <div className="flex items-center gap-1.5 h-full py-1 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleAllotment(row)}
+                title="Fixed Booking Allotment"
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-amber-500 text-amber-600 bg-white hover:bg-amber-500 hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
+              >
+                <HiOutlineClipboardCheck className="text-sm" />
+                Allotment
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenEdit(item)}
+                title="Edit Fixed Booking"
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-[#16a34a] text-[#16a34a] bg-white hover:bg-[#16a34a] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
+              >
+                <BiSolidMessageSquareEdit className="text-sm" />
+                Edit
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenDelete(row)}
+                title="Delete Fixed Booking"
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-[#bf0300] text-[#bf0300] bg-white hover:bg-[#bf0300] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
+              >
+                <MdDelete className="text-sm" />
+                Delete
+              </button>
+            </div>
+          );
+        },
+      },
+    ],
+    [handleAllotment, handleOpenEdit, handleOpenDelete]
+  );
+
+  return (
+    <div>
+      <ToastContainer position="top-right" autoClose={3000} />
+
+      <div className="wrapper_area my-0 mx-auto p-6 rounded-xl bg-white shadow-sm border border-gray-100">
+        <div className="h-full">
+          {/* Header Row */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-5">
+            <div>
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-red-50 flex items-center justify-center text-[#bf0300] shrink-0 border border-red-100">
+                  <FaCalendarCheck className="text-base" />
+                </div>
+                <h2 className="text-2xl font-semibold text-gray-800">
+                  Fixed Booking Management
+                </h2>
+              </div>
+              <p className="text-sm text-gray-500 mt-1">
+                Manage company-reserved cars, dedicated drivers, and fixed shift timings
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+              <div className="w-44 sm:w-52">
+                <Select
+                  sizing="sm"
+                  value={selectedCompanyId}
+                  onChange={(e) => setSelectedCompanyId(e.target.value)}
+                  aria-label="Filter by Company"
+                >
+                  <option value="">All Companies</option>
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.company_name || c.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div className="w-56 sm:w-64">
+                <TextInput
+                  type="text"
+                  icon={HiOutlineSearch}
+                  placeholder="Quick search fixed bookings..."
+                  value={quickFilterText}
+                  onChange={(e) => setQuickFilterText(e.target.value)}
+                  sizing="sm"
+                />
+              </div>
+
+              <Button
+                onClick={handleOpenCreate}
+                className="bg-[#bf0300] hover:bg-[#a01618] px-4 py-1 text-white hover:text-white text-base font-semibold flex justify-center items-center rounded-md transition-colors duration-200 shadow-sm shrink-0 cursor-pointer"
+              >
+                <CgAdd className="text-[18px] mr-1.5" />
+                Create Fixed Booking
+              </Button>
+            </div>
+          </div>
+
+          {/* Quick Metrics Bar */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+              <span className="text-[11px] font-semibold uppercase text-gray-400 block tracking-wider">
+                Total Fixed Bookings
+              </span>
+              <span className="text-xl font-bold text-gray-800">
+                {stats.total}
+              </span>
+            </div>
+
+            <div className="p-3 rounded-lg bg-green-50/60 border border-green-200/80">
+              <span className="text-[11px] font-semibold uppercase text-green-700 tracking-wider flex items-center gap-1">
+                <MdCheckCircle className="text-xs" />
+                Active Reservations
+              </span>
+              <span className="text-xl font-bold text-green-700">
+                {stats.active}
+              </span>
+            </div>
+
+            <div className="p-3 rounded-lg bg-indigo-50/60 border border-indigo-200/80">
+              <span className="text-[11px] font-semibold uppercase text-[#536EFF] tracking-wider flex items-center gap-1">
+                <RiSteering2Fill className="text-xs" />
+                Car + Driver Allotted
+              </span>
+              <span className="text-xl font-bold text-[#536EFF]">
+                {stats.allotted}
+              </span>
+            </div>
+          </div>
+
+          {/* AG Grid Table */}
+          <div className="ag-theme-alpine" style={{ width: "100%" }}>
+            <AgGridReact
+              ref={gridRef}
+              rowData={rowData}
+              columnDefs={columnDefs}
+              quickFilterText={quickFilterText}
+              pagination={true}
+              paginationPageSize={10}
+              domLayout="autoHeight"
+              rowHeight={60}
+              defaultColDef={{
+                resizable: true,
+              }}
+              overlayNoRowsTemplate={
+                '<span class="ag-overlay-no-rows-center font-medium text-gray-500">No Fixed Bookings Found. Click "+ Create Fixed Booking" to reserve a vehicle.</span>'
+              }
+            />
+          </div>
+        </div>
+      </div>
+
+      {openCreateModal && (
+        <CreateFixedBookingModal
+          isOpen={openCreateModal}
+          onClose={() => setOpenCreateModal(false)}
+          onCreated={() => fetchFixedBookings()}
+        />
+      )}
+
+      {openEditModal && (
+        <EditFixedBookingModal
+          isOpen={openEditModal}
+          onClose={() => {
+            setOpenEditModal(false);
+            setSelectedFixedBooking(null);
+          }}
+          fixedBooking={selectedFixedBooking}
+          onUpdated={() => fetchFixedBookings()}
+        />
+      )}
+
+      {openDeleteModal && (
+        <DeleteFixedBookingModal
+          isOpen={openDeleteModal}
+          onClose={() => {
+            setOpenDeleteModal(false);
+            setSelectedFixedBooking(null);
+          }}
+          fixedBooking={selectedFixedBooking}
+          onConfirm={handleConfirmDelete}
+          loading={deleteLoading}
+        />
+      )}
+    </div>
+  );
+};
+
+export default FixedBooking;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Label, Modal, Select, TextInput, Spinner } from "flowbite-react";
 import { useForm } from "react-hook-form";
 import { useDispatch } from "react-redux";
@@ -69,8 +69,17 @@ const matchCategoryId = (target, list) => {
   return "";
 };
 
+const getLocalTodayDate = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
   const dispatch = useDispatch();
+  const todayStr = getLocalTodayDate();
 
   const [submitting, setSubmitting] = useState(false);
   const [loadingDropdowns, setLoadingDropdowns] = useState(false);
@@ -192,6 +201,25 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
       isMounted = false;
     };
   }, [isOpen, booking?.company_id, booking?.company?.id]);
+
+  // Ensure current booking's company stays available in dropdown even while loading
+  const mergedCompanies = useMemo(() => {
+    const list = [...companies];
+    const currentId = booking?.company_id ?? booking?.company?.id;
+    if (
+      currentId &&
+      !list.some((c) => String(c.id) === String(currentId))
+    ) {
+      const comp = booking.company || {};
+      list.unshift({
+        id: currentId,
+        company_name:
+          comp.company_name || booking.company_name || `Company #${currentId}`,
+        status: comp.status ?? 1,
+      });
+    }
+    return list;
+  }, [companies, booking]);
 
   // Synchronize form fields whenever booking, vehicleTypes, or transportTypes change
   useEffect(() => {
@@ -370,10 +398,12 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
                   color={errors.company_id ? "failure" : "gray"}
                 >
                   <option value="">
-                    {loadingCompanies ? "Loading companies..." : "Select Company"}
+                    {loadingCompanies && mergedCompanies.length === 0
+                      ? "Loading companies..."
+                      : "Select Company"}
                   </option>
-                  {companies.map((comp) => (
-                    <option key={comp.id} value={comp.id}>
+                  {mergedCompanies.map((comp) => (
+                    <option key={comp.id} value={String(comp.id)}>
                       {comp.company_name || comp.name}
                       {Number(comp.status) === 0 ? " (Inactive)" : ""}
                     </option>
@@ -532,9 +562,12 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
                 <TextInput
                   id="edit_date"
                   type="date"
+                  min={todayStr}
                   icon={HiOutlineCalendar}
                   {...register("date", {
                     required: "Date is required",
+                    validate: (val) =>
+                      !val || val >= todayStr || "Past dates are not allowed",
                   })}
                   color={errors.date ? "failure" : "gray"}
                 />
@@ -666,7 +699,12 @@ const EditBookingModal = ({ isOpen, onClose, booking, onBookingUpdated }) => {
                 className="font-medium text-gray-700 text-xs"
               />
             </div>
-            <Select id="edit_status" {...register("status")}>
+            <Select
+              id="edit_status"
+              {...register("status")}
+              value={watch("status") ?? "1"}
+              onChange={(e) => setValue("status", e.target.value)}
+            >
               <option value="1">Active</option>
               <option value="0">Inactive</option>
             </Select>

@@ -192,8 +192,8 @@ const BookingAllotment = () => {
         const assignments = Array.isArray(rawList)
           ? rawList
           : rawList
-          ? [rawList]
-          : [];
+            ? [rawList]
+            : [];
 
         if (assignments.length > 0) {
           const anyAllotted = assignments.some((a) => Number(a.status) === 1);
@@ -292,8 +292,8 @@ const BookingAllotment = () => {
               typeof c === "string"
                 ? c.trim()
                 : String(
-                    c?.category_name || c?.name || c?.label || c?.short_name || ""
-                  ).trim();
+                  c?.category_name || c?.name || c?.label || c?.short_name || ""
+                ).trim();
             if (label && !transportLabelSet.has(label.toLowerCase())) {
               transportLabelSet.set(label.toLowerCase(), {
                 id: (typeof c === "object" && c?.id) || label,
@@ -326,7 +326,9 @@ const BookingAllotment = () => {
 
     const fetchAvailableVehicles = async () => {
       try {
-        const availRes = await nodeApi.get("/booking-assign/available-transports");
+        const availRes = await nodeApi.get("/booking-assign/available-transports", {
+          params: bookingId ? { exclude_booking_id: bookingId } : {},
+        });
         if (!isMounted) return;
         const vehiclesList = Array.isArray(availRes?.data?.data)
           ? availRes.data.data
@@ -344,7 +346,7 @@ const BookingAllotment = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [bookingId]);
 
   // 3. Fetch Available Drivers (excludes drivers already assigned in driver_assign)
   const loadAvailableDrivers = useCallback(async () => {
@@ -359,8 +361,8 @@ const BookingAllotment = () => {
         (Array.isArray(driverRes?.data) ? driverRes.data : []);
       const activeDrivers = Array.isArray(rawDrivers)
         ? rawDrivers.filter(
-            (d) => d && Number(d.status) !== 0 && d.status !== false
-          )
+          (d) => d && Number(d.status) !== 0 && d.status !== false
+        )
         : [];
 
       setAvailableDrivers(activeDrivers);
@@ -518,7 +520,7 @@ const BookingAllotment = () => {
           if (
             currentVeh?.transport_type &&
             currentVeh.transport_type.trim().toLowerCase() !==
-              nextType.trim().toLowerCase()
+            nextType.trim().toLowerCase()
           ) {
             nextTransportId = "";
             resetAssignment = true;
@@ -531,12 +533,12 @@ const BookingAllotment = () => {
           transport_id: nextTransportId,
           ...(resetAssignment
             ? {
-                assign_transport_id: null,
-                driver_assign_id: null,
-                assigned_driver_id: "",
-                assigned_driver_name: "",
-                allotmentStatus: null,
-              }
+              assign_transport_id: null,
+              driver_assign_id: null,
+              assigned_driver_id: "",
+              assigned_driver_name: "",
+              allotmentStatus: null,
+            }
             : {}),
         };
       })
@@ -571,13 +573,13 @@ const BookingAllotment = () => {
           transport_id: nextVehId,
           ...(vehicleChanged
             ? {
-                assign_transport_id: null,
-                driver_assign_id: null,
-                assigned_driver_id: "",
-                assigned_driver_name: "",
-                allotmentStatus: null,
-                savedVehicle: null,
-              }
+              assign_transport_id: null,
+              driver_assign_id: null,
+              assigned_driver_id: "",
+              assigned_driver_name: "",
+              allotmentStatus: null,
+              savedVehicle: null,
+            }
             : {}),
         };
       })
@@ -673,14 +675,14 @@ const BookingAllotment = () => {
         prev.map((r) =>
           r.rowKey === row.rowKey
             ? {
-                ...r,
-                assign_transport_id: Number(assignTransportId),
-                driver_assign_id: savedDriverAssign?.id || r.driver_assign_id,
-                assigned_driver_id: String(row.driver_id),
-                assigned_driver_name: driverName,
-                savedDriver: savedDriverAssign?.driver || pickedDriver || r.savedDriver,
-                allotmentStatus: r.allotmentStatus ?? 0,
-              }
+              ...r,
+              assign_transport_id: Number(assignTransportId),
+              driver_assign_id: savedDriverAssign?.id || r.driver_assign_id,
+              assigned_driver_id: String(row.driver_id),
+              assigned_driver_name: driverName,
+              savedDriver: savedDriverAssign?.driver || pickedDriver || r.savedDriver,
+              allotmentStatus: r.allotmentStatus ?? 0,
+            }
             : r
         )
       );
@@ -1113,8 +1115,8 @@ const BookingAllotment = () => {
                         {loadingVehicles
                           ? "Loading vehicles..."
                           : rowVehicleOptions.length === 0
-                          ? "No available vehicles"
-                          : "Choose Vehicle Number"}
+                            ? "No available vehicles"
+                            : "Choose Vehicle Number"}
                       </option>
                       {rowVehicleOptions.map((v) => {
                         const isUsedElsewhere = selectedVehiclesElsewhere.has(
@@ -1169,8 +1171,8 @@ const BookingAllotment = () => {
                         {loadingDrivers
                           ? "Loading drivers..."
                           : rowDriverOptions.length === 0
-                          ? "No available drivers"
-                          : "Choose Driver"}
+                            ? "No available drivers"
+                            : "Choose Driver"}
                       </option>
                       {rowDriverOptions.map((d) => {
                         const isUsedElsewhere = selectedDriversElsewhere.has(
@@ -1201,11 +1203,10 @@ const BookingAllotment = () => {
                         !row.driver_id ||
                         submittingAllotment
                       }
-                      className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-bold transition shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                        isDriverSaved
-                          ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                          : "bg-[#536EFF] hover:bg-[#3f59e0] text-white"
-                      }`}
+                      className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-bold transition shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${isDriverSaved
+                        ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                        : "bg-[#536EFF] hover:bg-[#3f59e0] text-white"
+                        }`}
                     >
                       {row.assigningDriver ? (
                         <>
@@ -1245,22 +1246,19 @@ const BookingAllotment = () => {
               role="switch"
               aria-checked={Boolean(isAllot)}
               onClick={() => setIsAllot((prev) => !prev)}
-              className={`w-12 h-6 flex items-center rounded-full p-0.5 cursor-pointer transition-colors duration-300 ${
-                isAllot ? "bg-green-500" : "bg-gray-300 hover:bg-gray-400"
-              }`}
+              className={`w-12 h-6 flex items-center rounded-full p-0.5 cursor-pointer transition-colors duration-300 ${isAllot ? "bg-green-500" : "bg-gray-300 hover:bg-gray-400"
+                }`}
             >
               <span
-                className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform duration-300 ${
-                  isAllot ? "translate-x-6" : "translate-x-0"
-                }`}
+                className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform duration-300 ${isAllot ? "translate-x-6" : "translate-x-0"
+                  }`}
               />
             </button>
             <span
-              className={`text-xs font-semibold px-2.5 py-0.5 rounded-full min-w-[92px] text-center ${
-                isAllot
-                  ? "bg-green-50 text-green-700 border border-green-200"
-                  : "bg-amber-50 text-amber-700 border border-amber-200"
-              }`}
+              className={`text-xs font-semibold px-2.5 py-0.5 rounded-full min-w-[92px] text-center ${isAllot
+                ? "bg-green-50 text-green-700 border border-green-200"
+                : "bg-amber-50 text-amber-700 border border-amber-200"
+                }`}
             >
               {isAllot ? "Allotted" : "Not Allotted"}
             </span>

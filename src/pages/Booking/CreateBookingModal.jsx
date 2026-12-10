@@ -38,8 +38,17 @@ const DEFAULT_TRANSPORT_TYPES = [
   { id: 107, value: "107", label: "Tour Package" },
 ];
 
+const getLocalTodayDate = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const CreateBookingModal = ({ isOpen, onClose, onBookingCreated }) => {
   const dispatch = useDispatch();
+  const todayStr = getLocalTodayDate();
 
   const [submitting, setSubmitting] = useState(false);
   const [loadingDropdowns, setLoadingDropdowns] = useState(false);
@@ -60,7 +69,7 @@ const CreateBookingModal = ({ isOpen, onClose, onBookingCreated }) => {
       email: "",
       mobile: "",
       pickup_place: "",
-      date: new Date().toISOString().split("T")[0],
+      date: todayStr,
       seat_require: 4,
       vehicle_type: "",
       car_type: "",
@@ -451,9 +460,12 @@ const CreateBookingModal = ({ isOpen, onClose, onBookingCreated }) => {
                 <TextInput
                   id="date"
                   type="date"
+                  min={todayStr}
                   icon={HiOutlineCalendar}
                   {...register("date", {
                     required: "Date is required",
+                    validate: (val) =>
+                      !val || val >= todayStr || "Past dates are not allowed",
                   })}
                   color={errors.date ? "failure" : "gray"}
                 />

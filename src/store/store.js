@@ -38,6 +38,7 @@ import CompanySlice from '../Reducer/CompanySlice'
 import CompanyOperatorSlice from '../Reducer/CompanyOperatorSlice'
 import DriverSlice from '../Reducer/DriverSlice'
 import BookingSlice from '../Reducer/BookingSlice'
+import FixedBookingSlice from '../Reducer/FixedBookingSlice'
 
 const store = configureStore({
   reducer: {
@@ -80,6 +81,7 @@ const store = configureStore({
     companyOperator: CompanyOperatorSlice,
     driver: DriverSlice,
     booking: BookingSlice,
+    fixedBooking: FixedBookingSlice,
   },
   devTools: import.meta.env.DEV,
 });

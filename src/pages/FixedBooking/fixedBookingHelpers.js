@@ -1,0 +1,195 @@
+/**
+ * Shared helpers for Fixed Booking pages and modals.
+ */
+
+export const formatTime12h = (rawTime) => {
+  if (!rawTime || rawTime === "—") return "—";
+  const parts = String(rawTime).trim().split(":");
+  if (parts.length < 2) return rawTime;
+  const hourNum = Number(parts[0]);
+  const minuteStr = parts[1].padStart(2, "0");
+  if (Number.isNaN(hourNum)) return rawTime;
+  const period = hourNum >= 12 ? "PM" : "AM";
+  const hour12 = hourNum % 12 === 0 ? 12 : hourNum % 12;
+  return `${String(hour12).padStart(2, "0")}:${minuteStr} ${period}`;
+};
+
+export const toTimeInputValue = (rawTime) => {
+  if (!rawTime) return "";
+  const match = /^([01]\d|2[0-3]):([0-5]\d)/.exec(String(rawTime).trim());
+  return match ? `${match[1]}:${match[2]}` : "";
+};
+
+export const extractVehicleMeta = (vehicle = {}) => {
+  const cats = Array.isArray(vehicle?.categories) ? vehicle.categories : [];
+  const transCat = cats.find(
+    (c) => (c.short_name || "").toLowerCase() === "transport_type"
+  );
+  const typeCat = cats.find((c) => {
+    const sn = (c.short_name || "").toLowerCase();
+    return sn === "car_type" || sn === "bus_type";
+  });
+  const modelCat = cats.find((c) => {
+    const sn = (c.short_name || "").toLowerCase();
+    return sn === "car_model" || sn === "bus_model";
+  });
+
+  return {
+    transportType: vehicle?.transport_type || transCat?.category_name || "—",
+    vehicleType: vehicle?.vehicle_type || typeCat?.category_name || "—",
+    vehicleModel: modelCat?.category_name || "",
+  };
+};
+
+export const formatVehicleOptionLabel = (v) => {
+  const vehicleNo = v?.vehicle_no || `Vehicle #${v?.transport_id || v?.id}`;
+  const { vehicleType } = extractVehicleMeta(v);
+  const meta = [];
+  if (vehicleType && vehicleType !== "—") meta.push(vehicleType);
+  if (v?.no_of_seat) meta.push(`${v.no_of_seat} Seats`);
+  return meta.length > 0 ? `${vehicleNo} — ${meta.join(" • ")}` : vehicleNo;
+};
+
+export const formatDriverOptionLabel = (d) => {
+  const name = d?.driver_name || d?.name || d?.full_name || `Driver #${d?.id}`;
+  const phone = d?.driver_phone || d?.phone || d?.mobile || d?.phone_number;
+  return phone ? `${name} (${phone})` : name;
+};
+
+export const extractTransportItems = (payload) => {
+  const container = payload?.data ?? payload ?? {};
+  if (Array.isArray(container)) {
+    return container.filter((item) => {
+      const s = String(item?.short_name || "")
+        .toLowerCase()
+        .replace(/[\s-]+/g, "_")
+        .trim();
+      return !s || s === "transport_type" || s === "transport_types";
+    });
+  }
+  if (container && typeof container === "object") {
+    const direct =
+      container.Transport_Type ||
+      container.transport_type ||
+      container.Transport_Types ||
+      container.transport_types;
+    if (Array.isArray(direct) && direct.length > 0) {
+      return direct;
+    }
+    for (const [key, val] of Object.entries(container)) {
+      const normKey = key.toLowerCase().replace(/[\s-]+/g, "_").trim();
+      if (
+        (normKey === "transport_type" || normKey === "transport_types") &&
+        Array.isArray(val)
+      ) {
+        return val;
+      }
+    }
+  }
+  return [];
+};
+
+export const filterVehiclesByTransportType = (vehicles, selectedType) => {
+  if (!selectedType) {
+    return { options: vehicles, usingFallback: false };
+  }
+  const target = selectedType.trim().toLowerCase();
+  const matches = vehicles.filter((v) => {
+    const { transportType, vehicleType } = extractVehicleMeta(v);
+    return (
+      transportType.trim().toLowerCase() === target ||
+      vehicleType.trim().toLowerCase() === target
+    );
+  });
+  if (matches.length > 0) {
+    return { options: matches, usingFallback: false };
+  }
+  return { options: vehicles, usingFallback: true };
+};
+
+export const buildTransportTypeOptions = (rawCategories = [], vehicles = []) => {
+  const map = new Map();
+  const addType = (label, idVal) => {
+    const clean = String(label || "").trim();
+    if (clean && clean !== "—" && !map.has(clean.toLowerCase())) {
+      map.set(clean.toLowerCase(), {
+        id: idVal || clean,
+        value: clean,
+        label: clean,
+      });
+    }
+  };
+
+  rawCategories.forEach((c) => {
+    const label =
+      typeof c === "string"
+        ? c
+        : c?.category_name || c?.name || c?.label || c?.short_name || "";
+    addType(label, typeof c === "object" ? c?.id : label);
+  });
+
+  vehicles.forEach((v) => {
+    const { transportType } = extractVehicleMeta(v);
+    addType(transportType, transportType);
+  });
+
+  return Array.from(map.values());
+};
+
+export const fetchFixedBookingDropdownData = async (
+  nodeApi,
+  { excludeId = null, includeInactiveCompanies = false, currentCompanyId = null } = {}
+) => {
+  const params = excludeId ? { exclude_id: excludeId } : {};
+
+  const [compRes, catRes, vehRes, drvRes] = await Promise.allSettled([
+    nodeApi.get("/company/get-all"),
+    nodeApi.get("/category/by-short-name"),
+    nodeApi.get("/company-reserve-cars/available-transports", { params }),
+    nodeApi.get("/company-reserve-cars/available-drivers", { params }),
+  ]);
+
+  let companies = [];
+  if (compRes.status === "fulfilled") {
+    const rawCompanies =
+      compRes.value?.data?.data ||
+      compRes.value?.data?.companies ||
+      compRes.value?.data?.result ||
+      (Array.isArray(compRes.value?.data) ? compRes.value.data : []);
+    companies = Array.isArray(rawCompanies)
+      ? rawCompanies.filter((c) => {
+          if (!c) return false;
+          const isActive =
+            Number(c.status) !== 0 && c.status !== false && c.isActive !== false;
+          if (includeInactiveCompanies) {
+            return (
+              isActive ||
+              (currentCompanyId && Number(c.id) === Number(currentCompanyId))
+            );
+          }
+          return isActive;
+        })
+      : [];
+  }
+
+  const rawCategories =
+    catRes.status === "fulfilled" ? extractTransportItems(catRes.value?.data) : [];
+
+  const availableVehicles =
+    vehRes.status === "fulfilled" && Array.isArray(vehRes.value?.data?.data)
+      ? vehRes.value.data.data
+      : [];
+
+  const availableDrivers =
+    drvRes.status === "fulfilled" && Array.isArray(drvRes.value?.data?.data)
+      ? drvRes.value.data.data
+      : [];
+
+  return {
+    companies,
+    rawCategories,
+    availableVehicles,
+    availableDrivers,
+  };
+};
+

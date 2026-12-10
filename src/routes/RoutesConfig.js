@@ -49,6 +49,8 @@ import Driver from '../pages/Driver/Driver.jsx';
 import Finance from '../pages/Finance/Finance.jsx';
 import Booking from '../pages/Booking/Booking.jsx';
 import BookingAllotment from '../pages/Booking/BookingAllotment.jsx';
+import FixedBooking from '../pages/FixedBooking/FixedBooking.jsx';
+import FixedBookingAllotment from '../pages/FixedBooking/FixedBookingAllotment.jsx';
 import AddSidebar from '../pages/SidebarManagement/AddSidebar.jsx';
 import AddSubSidebar from '../pages/SidebarManagement/AddSubSidebar.jsx';
 
@@ -107,13 +109,56 @@ const allRoutes = [
     ],
   },
 
+  // {
+  //   path: '/booking',
+  //   element: <InsideLayout />,
+  //   children: [
+  //     {
+  //       index: true,
+  //       element: <Booking />,
+  //     },
+  //   ],
+  // },
+
   {
     path: '/booking',
+    element: <Navigate to="/ondemandbooking" replace />,
+  },
+
+    {
+    path: '/ondemandbooking',
     element: <InsideLayout />,
     children: [
       {
         index: true,
         element: <Booking />,
+      },
+    ],
+  },
+
+  {
+    path: '/fixedbooking',
+    element: <InsideLayout />,
+    children: [
+      {
+        index: true,
+        element: <FixedBooking />,
+      },
+    ],
+  },
+
+  {
+    path: '/fixed-booking',
+    element: <Navigate to="/fixedbooking" replace />,
+  },
+
+  {
+    path: '/fixedbooking/allotment/:id',
+    element: <InsideLayout />,
+    children: [
+      {
+        index: true,
+        element: <FixedBookingAllotment />,
       },
     ],
   },
