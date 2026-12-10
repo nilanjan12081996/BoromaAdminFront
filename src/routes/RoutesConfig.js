@@ -108,7 +108,7 @@ const allRoutes = [
   },
 
   {
-    path: '/booking',
+    path: '/ondemandbooking',
     element: <InsideLayout />,
     children: [
       {
