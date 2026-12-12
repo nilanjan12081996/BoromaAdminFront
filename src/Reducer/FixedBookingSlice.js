@@ -128,9 +128,118 @@ export const deleteFixedBooking = createAsyncThunk(
   }
 );
 
+export const getReplaceCarsByReserveId = createAsyncThunk(
+  "fixedBooking/getReplaceCarsByReserveId",
+  async (companyReserveId, { rejectWithValue }) => {
+    try {
+      const res = await nodeApi.get(`/replace-car/reserve/${companyReserveId}`);
+      if (res?.data?.success || Array.isArray(res?.data?.data)) {
+        return {
+          companyReserveId: Number(companyReserveId),
+          data: Array.isArray(res?.data?.data) ? res.data.data : [],
+        };
+      }
+      return rejectWithValue(
+        res?.data || { message: "Failed to fetch replacement cars" }
+      );
+    } catch (apiErr) {
+      return rejectWithValue(
+        apiErr?.response?.data || {
+          message: apiErr?.message || "Failed to fetch replacement cars",
+        }
+      );
+    }
+  }
+);
+
+export const createReplaceCar = createAsyncThunk(
+  "fixedBooking/createReplaceCar",
+  async (payload, { rejectWithValue }) => {
+    try {
+      const res = await nodeApi.post("/replace-car/create", payload);
+      if (res?.data?.success || res?.data?.data) {
+        return res.data;
+      }
+      return rejectWithValue(
+        res?.data || { message: "Failed to assign replacement car" }
+      );
+    } catch (apiErr) {
+      return rejectWithValue(
+        apiErr?.response?.data || {
+          message: apiErr?.message || "Failed to assign replacement car",
+        }
+      );
+    }
+  }
+);
+
+export const updateReplaceCar = createAsyncThunk(
+  "fixedBooking/updateReplaceCar",
+  async ({ id, ...payload }, { rejectWithValue }) => {
+    try {
+      const res = await nodeApi.put(`/replace-car/update/${id}`, payload);
+      if (res?.data?.success || res?.data?.data) {
+        return res.data;
+      }
+      return rejectWithValue(
+        res?.data || { message: "Failed to update replacement car" }
+      );
+    } catch (apiErr) {
+      return rejectWithValue(
+        apiErr?.response?.data || {
+          message: apiErr?.message || "Failed to update replacement car",
+        }
+      );
+    }
+  }
+);
+
+export const toggleReplaceCarStatus = createAsyncThunk(
+  "fixedBooking/toggleReplaceCarStatus",
+  async (id, { rejectWithValue }) => {
+    try {
+      const res = await nodeApi.patch(`/replace-car/toggle-status/${id}`);
+      if (res?.data?.success || res?.data?.data) {
+        return res.data;
+      }
+      return rejectWithValue(
+        res?.data || { message: "Failed to toggle replacement car status" }
+      );
+    } catch (apiErr) {
+      return rejectWithValue(
+        apiErr?.response?.data || {
+          message: apiErr?.message || "Failed to toggle replacement car status",
+        }
+      );
+    }
+  }
+);
+
+export const deleteReplaceCar = createAsyncThunk(
+  "fixedBooking/deleteReplaceCar",
+  async (id, { rejectWithValue }) => {
+    try {
+      const res = await nodeApi.delete(`/replace-car/delete/${id}`);
+      if (res?.data?.success || res?.status === 200) {
+        return { success: true, id: Number(id) };
+      }
+      return rejectWithValue(
+        res?.data || { message: "Failed to delete replacement car" }
+      );
+    } catch (apiErr) {
+      return rejectWithValue(
+        apiErr?.response?.data || {
+          message: apiErr?.message || "Failed to delete replacement car",
+        }
+      );
+    }
+  }
+);
+
 const initialState = {
   fixedBookings: [],
   loading: false,
+  replaceLoading: false,
   error: null,
   selectedFixedBooking: null,
 };
@@ -217,6 +326,83 @@ const FixedBookingSlice = createSlice({
         state.fixedBookings = state.fixedBookings.filter(
           (item) => Number(item.id) !== Number(id)
         );
+      }
+    });
+
+    // Replace Car extraReducers to keep fixedBookings.replaceCars in sync
+    builder
+      .addCase(createReplaceCar.pending, (state) => {
+        state.replaceLoading = true;
+      })
+      .addCase(createReplaceCar.fulfilled, (state, action) => {
+        state.replaceLoading = false;
+        const created = action?.payload?.data;
+        if (created?.company_reserve_id) {
+          state.fixedBookings = state.fixedBookings.map((fb) => {
+            if (Number(fb.id) !== Number(created.company_reserve_id)) return fb;
+            const prev = Array.isArray(fb.replaceCars) ? fb.replaceCars : [];
+            return {
+              ...fb,
+              replaceCars: [created, ...prev.filter((r) => Number(r.id) !== Number(created.id))],
+            };
+          });
+        }
+      })
+      .addCase(createReplaceCar.rejected, (state) => {
+        state.replaceLoading = false;
+      });
+
+    builder
+      .addCase(updateReplaceCar.pending, (state) => {
+        state.replaceLoading = true;
+      })
+      .addCase(updateReplaceCar.fulfilled, (state, action) => {
+        state.replaceLoading = false;
+        const updated = action?.payload?.data;
+        if (updated?.id) {
+          state.fixedBookings = state.fixedBookings.map((fb) => {
+            if (Number(fb.id) !== Number(updated.company_reserve_id)) return fb;
+            const prev = Array.isArray(fb.replaceCars) ? fb.replaceCars : [];
+            return {
+              ...fb,
+              replaceCars: prev.map((r) =>
+                Number(r.id) === Number(updated.id) ? updated : r
+              ),
+            };
+          });
+        }
+      })
+      .addCase(updateReplaceCar.rejected, (state) => {
+        state.replaceLoading = false;
+      });
+
+    builder.addCase(toggleReplaceCarStatus.fulfilled, (state, action) => {
+      const updated = action?.payload?.data;
+      if (updated?.id) {
+        state.fixedBookings = state.fixedBookings.map((fb) => {
+          if (!Array.isArray(fb.replaceCars)) return fb;
+          return {
+            ...fb,
+            replaceCars: fb.replaceCars.map((r) =>
+              Number(r.id) === Number(updated.id)
+                ? { ...r, status: updated.status, updated_at: updated.updated_at }
+                : r
+            ),
+          };
+        });
+      }
+    });
+
+    builder.addCase(deleteReplaceCar.fulfilled, (state, action) => {
+      const id = action?.payload?.id;
+      if (id) {
+        state.fixedBookings = state.fixedBookings.map((fb) => {
+          if (!Array.isArray(fb.replaceCars)) return fb;
+          return {
+            ...fb,
+            replaceCars: fb.replaceCars.filter((r) => Number(r.id) !== Number(id)),
+          };
+        });
       }
     });
   },

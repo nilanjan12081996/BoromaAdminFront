@@ -9,6 +9,8 @@ import "ag-grid-community/styles/ag-theme-alpine.css";
 
 import { CgAdd } from "react-icons/cg";
 import {
+  HiOutlineBan,
+  HiOutlineCalendar,
   HiOutlineClipboardCheck,
   HiOutlineClock,
   HiOutlineOfficeBuilding,
@@ -21,6 +23,7 @@ import {
   MdCheckCircle,
   MdDelete,
   MdDirectionsCar,
+  MdSwapHoriz,
 } from "react-icons/md";
 import { RiSteering2Fill } from "react-icons/ri";
 import { BiSolidMessageSquareEdit } from "react-icons/bi";
@@ -37,7 +40,12 @@ import CreateFixedBookingModal from "./CreateFixedBookingModal";
 import EditFixedBookingModal from "./EditFixedBookingModal";
 import DeleteFixedBookingModal from "./DeleteFixedBookingModal";
 import FixedBookingStatusToggle from "./FixedBookingStatusToggle";
-import { extractVehicleMeta, formatTime12h } from "./fixedBookingHelpers";
+import {
+  extractVehicleMeta,
+  formatDateDisplay,
+  formatTime12h,
+  getReplacementState,
+} from "./fixedBookingHelpers";
 
 const FixedBooking = () => {
   const navigate = useNavigate();
@@ -117,6 +125,16 @@ const FixedBooking = () => {
     [navigate]
   );
 
+  const handleReplaceCar = useCallback(
+    (item) => {
+      if (!item?.id) return;
+      navigate(`/fixedbooking/replace-car/${item.id}`, {
+        state: { fixedBooking: item.raw || item },
+      });
+    },
+    [navigate]
+  );
+
   const handleConfirmDelete = async () => {
     if (!selectedFixedBooking?.id) return;
     setDeleteLoading(true);
@@ -148,7 +166,10 @@ const FixedBooking = () => {
     const allotted = list.filter(
       (b) => Number(b.status) !== 0 && (b.driver_id || b.driver?.id)
     ).length;
-    return { total, active, allotted };
+    const replaced = list.filter(
+      (b) => getReplacementState(b.replaceCars).hasActiveReplacement
+    ).length;
+    return { total, active, allotted, replaced };
   }, [fixedBookings]);
 
   const rowData = useMemo(() => {
@@ -172,6 +193,20 @@ const FixedBooking = () => {
           ? `${formatTime12h(openingTime)} - ${formatTime12h(closeTime)}`
           : "—";
 
+      const replacementState = getReplacementState(b.replaceCars);
+      const repCar = replacementState.latestReplacement;
+      const repVeh = repCar?.vehicle || {};
+      const repMeta = extractVehicleMeta(repVeh);
+      const repVehicleNo =
+        repCar
+          ? repVeh.vehicle_no || `Vehicle #${repCar.transport_id}`
+          : "";
+      const replaceCarText = replacementState.hasActiveReplacement
+        ? `Active: ${repVehicleNo}`
+        : replacementState.scheduledReplacement
+        ? `Scheduled: ${repVehicleNo}`
+        : "N/A";
+
       return {
         id: b.id,
         fixed_booking_code: `FB-${String(b.id).padStart(4, "0")}`,
@@ -183,6 +218,14 @@ const FixedBooking = () => {
         no_of_seat: vehicleObj.no_of_seat || null,
         vehicle_type: vehicleType,
         transport_type: transportType,
+        has_active_replacement: replacementState.hasActiveReplacement,
+        active_replacement: replacementState.activeReplacement,
+        scheduled_replacement: replacementState.scheduledReplacement,
+        replace_car_obj: repCar,
+        replace_vehicle_no: repVehicleNo,
+        replace_vehicle_type: repMeta.vehicleType,
+        replace_vehicle_seats: repVeh.no_of_seat || null,
+        replace_car_text: replaceCarText,
         driver_id: driverId,
         driver_name: driverName || "Not Assigned",
         driver_phone: driverPhone,
@@ -249,8 +292,8 @@ const FixedBooking = () => {
         headerName: "RESERVED VEHICLE",
         sortable: true,
         filter: true,
-        minWidth: 195,
-        flex: 1.25,
+        minWidth: 215,
+        flex: 1.3,
         cellStyle: {
           paddingLeft: "10px",
           paddingRight: "8px",
@@ -260,20 +303,139 @@ const FixedBooking = () => {
         },
         cellRenderer: (params) => {
           const row = params?.data;
+          const isReplaced = Boolean(row?.has_active_replacement);
+
           return (
-            <div className="flex flex-col justify-center gap-1 min-w-0">
-              <div className="flex items-center gap-1.5">
-                <MdDirectionsCar className="text-[#536EFF] text-sm shrink-0" />
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300 uppercase">
+            <div
+              className="flex flex-col justify-center gap-1 min-w-0 leading-tight"
+              title={
+                isReplaced
+                  ? `Original car ${row?.vehicle_no || "—"} is currently disabled (replaced)`
+                  : row?.vehicle_no || "—"
+              }
+            >
+              <div className="flex items-center gap-1.5 leading-none">
+                <MdDirectionsCar
+                  className={`text-sm shrink-0 ${
+                    isReplaced ? "text-gray-400" : "text-[#536EFF]"
+                  }`}
+                />
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] leading-none font-mono font-bold border uppercase ${
+                    isReplaced
+                      ? "line-through bg-gray-100 text-gray-400 border-gray-200 opacity-75"
+                      : "bg-slate-100 text-slate-800 border-slate-300"
+                  }`}
+                >
                   {row?.vehicle_no || "—"}
                 </span>
+                {isReplaced && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold bg-red-50 text-red-600 border border-red-200 shrink-0">
+                    <HiOutlineBan className="text-[10px]" />
+                    Disabled
+                  </span>
+                )}
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-gray-500">
+              <div
+                className={`flex items-center gap-2 text-[11px] leading-tight ${
+                  isReplaced ? "text-gray-400" : "text-gray-500"
+                }`}
+              >
                 <span className="truncate">{row?.vehicle_type || "—"}</span>
                 {row?.no_of_seat && (
-                  <span className="inline-flex items-center gap-0.5 font-semibold text-gray-600 shrink-0">
-                    <MdAirlineSeatReclineExtra className="text-xs text-[#536EFF]" />
+                  <span
+                    className={`inline-flex items-center gap-0.5 font-semibold shrink-0 ${
+                      isReplaced ? "text-gray-400" : "text-gray-600"
+                    }`}
+                  >
+                    <MdAirlineSeatReclineExtra
+                      className={`text-xs ${
+                        isReplaced ? "text-gray-400" : "text-[#536EFF]"
+                      }`}
+                    />
                     {row.no_of_seat}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        field: "replace_car_text",
+        headerName: "REPLACE CAR",
+        sortable: true,
+        filter: true,
+        minWidth: 235,
+        flex: 1.4,
+        cellStyle: {
+          paddingLeft: "10px",
+          paddingRight: "8px",
+          lineHeight: "normal",
+          display: "flex",
+          alignItems: "center",
+        },
+        cellRenderer: (params) => {
+          const row = params?.data;
+          const rep = row?.replace_car_obj;
+          const isActiveRep = Boolean(row?.active_replacement);
+          const isScheduledRep = Boolean(row?.scheduled_replacement);
+
+          if (!rep || (!isActiveRep && !isScheduledRep)) {
+            return (
+              <div className="flex items-center h-full leading-none">
+                <span className="inline-flex items-center bg-gray-100 text-gray-500 font-semibold text-[11px] leading-none px-2.5 py-1 rounded border border-gray-200">
+                  N/A
+                </span>
+              </div>
+            );
+          }
+
+          const startLabel = rep.start_date
+            ? formatDateDisplay(rep.start_date)
+            : "Immediate";
+          const endLabel = rep.end_date
+            ? formatDateDisplay(rep.end_date)
+            : "Ongoing";
+
+          return (
+            <div
+              className="flex flex-col justify-center gap-1 min-w-0 leading-tight"
+              title={`Replacement: ${row.replace_vehicle_no} (${startLabel} → ${endLabel})`}
+            >
+              <div className="flex items-center gap-1.5 leading-none">
+                <MdSwapHoriz
+                  className={`text-sm shrink-0 ${
+                    isActiveRep ? "text-emerald-600" : "text-amber-600"
+                  }`}
+                />
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] leading-none font-mono font-bold border uppercase ${
+                    isActiveRep
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                      : "bg-amber-50 text-amber-800 border-amber-300"
+                  }`}
+                >
+                  {row.replace_vehicle_no}
+                </span>
+                <span
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold border shrink-0 ${
+                    isActiveRep
+                      ? "bg-green-50 text-green-700 border-green-200"
+                      : "bg-amber-50 text-amber-700 border-amber-200"
+                  }`}
+                >
+                  {isActiveRep ? "Replaced" : "Scheduled"}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] leading-tight text-gray-600 min-w-0">
+                <HiOutlineCalendar className="text-[11px] text-[#7c3aed] shrink-0" />
+                <span className="truncate">
+                  {startLabel} – {endLabel}
+                </span>
+                {row.replace_vehicle_seats && (
+                  <span className="inline-flex items-center gap-0.5 font-semibold text-gray-600 shrink-0">
+                    • {row.replace_vehicle_seats}S
                   </span>
                 )}
               </div>
@@ -408,14 +570,15 @@ const FixedBooking = () => {
       {
         headerName: "ACTIONS",
         field: "actions",
-        minWidth: 265,
-        flex: 1.35,
+        minWidth: 360,
+        flex: 1.75,
         sortable: false,
         filter: false,
         cellStyle: { paddingLeft: "8px", paddingRight: "10px" },
         cellRenderer: (params) => {
           const row = params?.data;
           const item = row?.raw ? { ...row, ...row.raw } : row;
+          const isReplaced = Boolean(row?.has_active_replacement);
           return (
             <div className="flex items-center gap-1.5 h-full py-1 whitespace-nowrap">
               <button
@@ -426,6 +589,24 @@ const FixedBooking = () => {
               >
                 <HiOutlineClipboardCheck className="text-sm" />
                 Allotment
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleReplaceCar(row)}
+                title={
+                  isReplaced
+                    ? "Manage Replacement Car"
+                    : "Replace Reserved Car"
+                }
+                className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border transition-colors duration-150 cursor-pointer shadow-2xs shrink-0 ${
+                  isReplaced
+                    ? "border-[#7c3aed] bg-[#7c3aed] text-white hover:bg-[#6d28d9]"
+                    : "border-[#7c3aed] text-[#7c3aed] bg-white hover:bg-[#7c3aed] hover:text-white"
+                }`}
+              >
+                <MdSwapHoriz className="text-sm" />
+                Replace Car
               </button>
 
               <button
@@ -452,7 +633,7 @@ const FixedBooking = () => {
         },
       },
     ],
-    [handleAllotment, handleOpenEdit, handleOpenDelete]
+    [handleAllotment, handleReplaceCar, handleOpenEdit, handleOpenDelete]
   );
 
   return (
@@ -545,6 +726,16 @@ const FixedBooking = () => {
                 {stats.allotted}
               </span>
             </div>
+
+            <div className="p-3 rounded-lg bg-purple-50/60 border border-purple-200/80">
+              <span className="text-[11px] font-semibold uppercase text-[#7c3aed] tracking-wider flex items-center gap-1">
+                <MdSwapHoriz className="text-sm" />
+                Replaced Cars
+              </span>
+              <span className="text-xl font-bold text-[#7c3aed]">
+                {stats.replaced}
+              </span>
+            </div>
           </div>
 
           {/* AG Grid Table */}
@@ -557,7 +748,7 @@ const FixedBooking = () => {
               pagination={true}
               paginationPageSize={10}
               domLayout="autoHeight"
-              rowHeight={60}
+              rowHeight={64}
               defaultColDef={{
                 resizable: true,
               }}

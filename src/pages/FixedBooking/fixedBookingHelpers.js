@@ -2,6 +2,63 @@
  * Shared helpers for Fixed Booking pages and modals.
  */
 
+export const getTodayDateStr = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+export const formatDateDisplay = (rawDate) => {
+  if (!rawDate) return "Ongoing";
+  const str = String(rawDate).trim().split("T")[0];
+  const parts = str.split("-");
+  if (parts.length !== 3) return str;
+  const [y, m, d] = parts.map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (Number.isNaN(dt.getTime())) return str;
+  return dt.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+};
+
+export const getReplacementState = (replaceCars = [], today = getTodayDateStr()) => {
+  const list = Array.isArray(replaceCars)
+    ? [...replaceCars].sort((a, b) => Number(b?.id || 0) - Number(a?.id || 0))
+    : [];
+
+  const activeReplacement =
+    list.find((rc) => {
+      if (Number(rc?.status) !== 1) return false;
+      const start = rc?.start_date ? String(rc.start_date).slice(0, 10) : null;
+      const end = rc?.end_date ? String(rc.end_date).slice(0, 10) : null;
+      if (start && start > today) return false;
+      if (end && end < today) return false;
+      return true;
+    }) || null;
+
+  const scheduledReplacement =
+    !activeReplacement
+      ? list.find((rc) => {
+          if (Number(rc?.status) !== 1) return false;
+          const start = rc?.start_date ? String(rc.start_date).slice(0, 10) : null;
+          return Boolean(start && start > today);
+        }) || null
+      : null;
+
+  return {
+    list,
+    activeReplacement,
+    scheduledReplacement,
+    hasActiveReplacement: Boolean(activeReplacement),
+    latestReplacement: activeReplacement || scheduledReplacement,
+  };
+};
+
 export const formatTime12h = (rawTime) => {
   if (!rawTime || rawTime === "—") return "—";
   const parts = String(rawTime).trim().split(":");
