@@ -4,6 +4,7 @@ import { Button, Label, Select, Spinner, TextInput } from "flowbite-react";
 import { toast } from "react-toastify";
 import {
   HiCheckCircle,
+  HiOutlineCalendar,
   HiOutlineClipboardCheck,
   HiOutlineClock,
   HiOutlineOfficeBuilding,
@@ -14,11 +15,15 @@ import nodeApi from "../../store/nodeApi";
 import {
   buildTransportTypeOptions,
   extractVehicleMeta,
+  fetchFixedBookingAvailability,
   fetchFixedBookingDropdownData,
   filterVehiclesByTransportType,
+  formatDateDisplay,
   formatDriverOptionLabel,
   formatTime12h,
   formatVehicleOptionLabel,
+  getTodayDateStr,
+  toDateInputValue,
   toTimeInputValue,
 } from "./fixedBookingHelpers";
 
@@ -42,7 +47,10 @@ const FixedBookingAllotment = () => {
   const [driverId, setDriverId] = useState("");
   const [openingTime, setOpeningTime] = useState("");
   const [closeTime, setCloseTime] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [isAllot, setIsAllot] = useState(true);
+  const [initialLoaded, setInitialLoaded] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!reserveId) {
@@ -53,13 +61,12 @@ const FixedBookingAllotment = () => {
     setLoadingPage(true);
     setLoadingOptions(true);
     try {
-      const [recRes, dropdowns] = await Promise.all([
-        nodeApi.get(`/company-reserve-cars/get/${reserveId}`),
-        fetchFixedBookingDropdownData(nodeApi, { excludeId: reserveId }),
-      ]);
-
+      const recRes = await nodeApi.get(`/company-reserve-cars/get/${reserveId}`);
       const fetched = recRes?.data?.data || location.state?.fixedBooking || null;
       setRecord(fetched);
+
+      const fetchedStart = toDateInputValue(fetched?.start_date);
+      const fetchedEnd = toDateInputValue(fetched?.end_date);
 
       if (fetched) {
         const vehId = fetched.transport_id ?? fetched.vehicle?.id ?? "";
@@ -73,12 +80,21 @@ const FixedBookingAllotment = () => {
           toTimeInputValue(fetched.opening_time || fetched.openning_time)
         );
         setCloseTime(toTimeInputValue(fetched.close_time));
+        setStartDate(fetchedStart);
+        setEndDate(fetchedEnd);
         setIsAllot(Number(fetched.status) !== 0);
       }
+
+      const dropdowns = await fetchFixedBookingDropdownData(nodeApi, {
+        excludeId: reserveId,
+        startDate: fetchedStart,
+        endDate: fetchedEnd,
+      });
 
       setRawCategories(dropdowns.rawCategories);
       setAvailableVehicles(dropdowns.availableVehicles);
       setAvailableDrivers(dropdowns.availableDrivers);
+      setInitialLoaded(true);
     } catch (err) {
       console.error("Error loading fixed booking allotment:", err);
       toast.error("Failed to load fixed booking allotment details.");
@@ -91,6 +107,35 @@ const FixedBookingAllotment = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Refresh available vehicles & drivers whenever dates change after initial load
+  useEffect(() => {
+    if (!initialLoaded || !reserveId) return;
+    if (startDate && endDate && endDate < startDate) return;
+
+    let isMounted = true;
+    setLoadingOptions(true);
+    fetchFixedBookingAvailability(nodeApi, {
+      excludeId: reserveId,
+      startDate,
+      endDate,
+    })
+      .then((data) => {
+        if (!isMounted) return;
+        setAvailableVehicles(data.availableVehicles);
+        setAvailableDrivers(data.availableDrivers);
+      })
+      .catch((err) => {
+        console.error("Error refreshing allotment availability:", err);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingOptions(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [initialLoaded, reserveId, startDate, endDate]);
 
   const mergedVehicles = useMemo(() => {
     const list = [...availableVehicles];
@@ -169,6 +214,14 @@ const FixedBookingAllotment = () => {
       toast.warning("Please select a Driver for this fixed booking.");
       return;
     }
+    if (startDate && endDate && endDate < startDate) {
+      toast.error("End date cannot be earlier than start date.");
+      return;
+    }
+    if (isAllot && endDate && endDate < getTodayDateStr()) {
+      toast.error("End date cannot be in the past for an active fixed booking.");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -177,6 +230,8 @@ const FixedBookingAllotment = () => {
         driver_id: Number(driverId),
         opening_time: openingTime || null,
         close_time: closeTime || null,
+        start_date: startDate || null,
+        end_date: endDate || null,
         status: isAllot ? 1 : 0,
       };
 
@@ -289,7 +344,7 @@ const FixedBookingAllotment = () => {
         <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-3">
           Fixed Booking Summary
         </h3>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
           <div>
             <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-1">
               <HiOutlineOfficeBuilding className="text-xs text-[#536EFF]" />
@@ -329,6 +384,17 @@ const FixedBookingAllotment = () => {
             <span className="text-sm font-semibold text-gray-800 block mt-0.5">
               {formatTime12h(record.opening_time || record.openning_time)} –{" "}
               {formatTime12h(record.close_time)}
+            </span>
+          </div>
+
+          <div>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-1">
+              <HiOutlineCalendar className="text-xs text-purple-600" />
+              Contract Period
+            </span>
+            <span className="text-sm font-semibold text-gray-800 block mt-0.5">
+              {record.start_date ? formatDateDisplay(record.start_date) : "Immediate"} –{" "}
+              {record.end_date ? formatDateDisplay(record.end_date) : "Ongoing"}
             </span>
           </div>
         </div>
@@ -442,7 +508,7 @@ const FixedBookingAllotment = () => {
             </div>
 
             {/* Opening Time */}
-            <div className="md:col-span-6">
+            <div className="md:col-span-3">
               <div className="mb-1.5 flex items-center gap-1">
                 <HiOutlineClock className="text-emerald-600 text-xs" />
                 <Label
@@ -460,7 +526,7 @@ const FixedBookingAllotment = () => {
             </div>
 
             {/* Close Time */}
-            <div className="md:col-span-6">
+            <div className="md:col-span-3">
               <div className="mb-1.5 flex items-center gap-1">
                 <HiOutlineClock className="text-[#bf0300] text-xs" />
                 <Label
@@ -474,6 +540,71 @@ const FixedBookingAllotment = () => {
                 type="time"
                 value={closeTime}
                 onChange={(e) => setCloseTime(e.target.value)}
+              />
+            </div>
+
+            {/* Start Date */}
+            <div className="md:col-span-3">
+              <div className="mb-1.5 flex items-center justify-between">
+                <div className="flex items-center gap-1">
+                  <HiOutlineCalendar className="text-[#536EFF] text-xs" />
+                  <Label
+                    htmlFor="fba_start_date"
+                    value="Start Date"
+                    className="font-semibold text-gray-700 text-xs"
+                  />
+                </div>
+                {startDate && (
+                  <button
+                    type="button"
+                    onClick={() => setStartDate("")}
+                    className="text-[10px] text-gray-400 hover:text-gray-700 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <TextInput
+                id="fba_start_date"
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+              />
+            </div>
+
+            {/* End Date */}
+            <div className="md:col-span-3">
+              <div className="mb-1.5 flex items-center justify-between">
+                <div className="flex items-center gap-1">
+                  <HiOutlineCalendar className="text-purple-600 text-xs" />
+                  <Label
+                    htmlFor="fba_end_date"
+                    value="End Date (Optional)"
+                    className="font-semibold text-gray-700 text-xs"
+                  />
+                </div>
+                {endDate && (
+                  <button
+                    type="button"
+                    onClick={() => setEndDate("")}
+                    className="text-[10px] text-gray-400 hover:text-gray-700 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <TextInput
+                id="fba_end_date"
+                type="date"
+                min={
+                  startDate && isAllot
+                    ? startDate > getTodayDateStr()
+                      ? startDate
+                      : getTodayDateStr()
+                    : startDate || (isAllot ? getTodayDateStr() : undefined)
+                }
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
               />
             </div>
           </div>

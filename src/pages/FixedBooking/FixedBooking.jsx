@@ -45,6 +45,9 @@ import {
   formatDateDisplay,
   formatTime12h,
   getReplacementState,
+  getTodayDateStr,
+  isFixedBookingExpired,
+  toDateInputValue,
 } from "./fixedBookingHelpers";
 
 const FixedBooking = () => {
@@ -56,6 +59,7 @@ const FixedBooking = () => {
   const [quickFilterText, setQuickFilterText] = useState("");
   const [companies, setCompanies] = useState([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
 
   const [openCreateModal, setOpenCreateModal] = useState(false);
   const [openEditModal, setOpenEditModal] = useState(false);
@@ -65,14 +69,25 @@ const FixedBooking = () => {
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   const fetchFixedBookings = useCallback(
-    (companyIdOverride = selectedCompanyId) => {
+    (
+      companyIdOverride = selectedCompanyId,
+      statusFilterOverride = statusFilter
+    ) => {
       const params = {};
       if (companyIdOverride) {
         params.company_id = companyIdOverride;
       }
+      if (statusFilterOverride === "active") {
+        params.status = 1;
+      } else if (statusFilterOverride === "inactive") {
+        params.status = 0;
+      } else if (statusFilterOverride === "current") {
+        params.status = 1;
+        params.current = "true";
+      }
       dispatch(getAllFixedBookings(params));
     },
-    [dispatch, selectedCompanyId]
+    [dispatch, selectedCompanyId, statusFilter]
   );
 
   useEffect(() => {
@@ -193,6 +208,15 @@ const FixedBooking = () => {
           ? `${formatTime12h(openingTime)} - ${formatTime12h(closeTime)}`
           : "—";
 
+      const todayStr = getTodayDateStr();
+      const startDate = toDateInputValue(b.start_date) || null;
+      const endDate = toDateInputValue(b.end_date) || null;
+      const isExpired = isFixedBookingExpired(b, todayStr);
+      const isScheduled = Boolean(isActive && startDate && startDate > todayStr);
+      const startDateLabel = startDate ? formatDateDisplay(startDate) : "Immediate";
+      const endDateLabel = endDate ? formatDateDisplay(endDate) : "Ongoing";
+      const contractPeriodText = `${startDateLabel} - ${endDateLabel}`;
+
       const replacementState = getReplacementState(b.replaceCars);
       const repCar = replacementState.latestReplacement;
       const repVeh = repCar?.vehicle || {};
@@ -232,6 +256,13 @@ const FixedBooking = () => {
         opening_time: openingTime,
         close_time: closeTime,
         timings_text: timingsText,
+        start_date: startDate,
+        end_date: endDate,
+        start_date_label: startDateLabel,
+        end_date_label: endDateLabel,
+        contract_period_text: contractPeriodText,
+        is_expired: isExpired,
+        is_scheduled: isScheduled,
         is_allotted: isAllotted,
         allotment_status: isAllotted
           ? "Allotted"
@@ -506,8 +537,8 @@ const FixedBooking = () => {
         headerName: "SHIFT TIMINGS",
         sortable: true,
         filter: true,
-        minWidth: 175,
-        flex: 1.1,
+        minWidth: 165,
+        flex: 1.0,
         cellStyle: { paddingLeft: "10px", paddingRight: "8px" },
         cellRenderer: (params) => (
           <div className="flex items-center gap-1.5 h-full py-1">
@@ -517,6 +548,48 @@ const FixedBooking = () => {
             </span>
           </div>
         ),
+      },
+      {
+        field: "contract_period_text",
+        headerName: "CONTRACT PERIOD",
+        sortable: true,
+        filter: true,
+        minWidth: 195,
+        flex: 1.15,
+        cellStyle: {
+          paddingLeft: "10px",
+          paddingRight: "8px",
+          lineHeight: "normal",
+          display: "flex",
+          alignItems: "center",
+        },
+        cellRenderer: (params) => {
+          const row = params?.data;
+          return (
+            <div className="flex flex-col justify-center gap-1 min-w-0 leading-tight">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-800 leading-none">
+                <HiOutlineCalendar className="text-[#536EFF] text-xs shrink-0" />
+                <span className="truncate">
+                  {row?.start_date_label || "Immediate"} –{" "}
+                  {row?.end_date_label || "Ongoing"}
+                </span>
+              </div>
+              {row?.is_expired ? (
+                <span className="inline-flex w-fit items-center px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold bg-red-50 text-red-600 border border-red-200">
+                  Expired
+                </span>
+              ) : row?.is_scheduled ? (
+                <span className="inline-flex w-fit items-center px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                  Scheduled
+                </span>
+              ) : (
+                <span className="text-[10px] leading-none text-gray-400">
+                  {row?.end_date ? "Fixed Term" : "No End Date"}
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
         field: "allotment_status",
@@ -659,7 +732,7 @@ const FixedBooking = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-              <div className="w-44 sm:w-52">
+              <div className="w-40 sm:w-48">
                 <Select
                   sizing="sm"
                   value={selectedCompanyId}
@@ -672,6 +745,20 @@ const FixedBooking = () => {
                       {c.company_name || c.name}
                     </option>
                   ))}
+                </Select>
+              </div>
+
+              <div className="w-36 sm:w-44">
+                <Select
+                  sizing="sm"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  aria-label="Filter by Status"
+                >
+                  <option value="">All Bookings</option>
+                  <option value="current">Current Today</option>
+                  <option value="active">Active Only</option>
+                  <option value="inactive">Inactive / Expired</option>
                 </Select>
               </div>
 

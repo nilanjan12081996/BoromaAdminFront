@@ -59,6 +59,17 @@ export const getReplacementState = (replaceCars = [], today = getTodayDateStr())
   };
 };
 
+export const toDateInputValue = (rawDate) => {
+  if (!rawDate) return "";
+  const str = String(rawDate).trim().split("T")[0];
+  return /^\d{4}-\d{2}-\d{2}$/.test(str) ? str : "";
+};
+
+export const isFixedBookingExpired = (record, today = getTodayDateStr()) => {
+  const endStr = toDateInputValue(record?.end_date);
+  return Boolean(endStr && endStr < today);
+};
+
 export const formatTime12h = (rawTime) => {
   if (!rawTime || rawTime === "—") return "—";
   const parts = String(rawTime).trim().split(":");
@@ -193,11 +204,48 @@ export const buildTransportTypeOptions = (rawCategories = [], vehicles = []) => 
   return Array.from(map.values());
 };
 
+export const buildAvailabilityParams = ({ excludeId = null, startDate = "", endDate = "" } = {}) => {
+  const params = {};
+  if (excludeId) params.exclude_id = excludeId;
+  if (startDate) params.start_date = startDate;
+  if (endDate) params.end_date = endDate;
+  return params;
+};
+
+export const fetchFixedBookingAvailability = async (
+  nodeApi,
+  { excludeId = null, startDate = "", endDate = "" } = {}
+) => {
+  const params = buildAvailabilityParams({ excludeId, startDate, endDate });
+  const [vehRes, drvRes] = await Promise.allSettled([
+    nodeApi.get("/company-reserve-cars/available-transports", { params }),
+    nodeApi.get("/company-reserve-cars/available-drivers", { params }),
+  ]);
+
+  const availableVehicles =
+    vehRes.status === "fulfilled" && Array.isArray(vehRes.value?.data?.data)
+      ? vehRes.value.data.data
+      : [];
+
+  const availableDrivers =
+    drvRes.status === "fulfilled" && Array.isArray(drvRes.value?.data?.data)
+      ? drvRes.value.data.data
+      : [];
+
+  return { availableVehicles, availableDrivers };
+};
+
 export const fetchFixedBookingDropdownData = async (
   nodeApi,
-  { excludeId = null, includeInactiveCompanies = false, currentCompanyId = null } = {}
+  {
+    excludeId = null,
+    startDate = "",
+    endDate = "",
+    includeInactiveCompanies = false,
+    currentCompanyId = null,
+  } = {}
 ) => {
-  const params = excludeId ? { exclude_id: excludeId } : {};
+  const params = buildAvailabilityParams({ excludeId, startDate, endDate });
 
   const [compRes, catRes, vehRes, drvRes] = await Promise.allSettled([
     nodeApi.get("/company/get-all"),

@@ -37,6 +37,7 @@ import {
   formatVehicleOptionLabel,
   getReplacementState,
   getTodayDateStr,
+  isFixedBookingExpired,
 } from "./fixedBookingHelpers";
 
 const FixedBookingReplaceCar = () => {
@@ -388,7 +389,9 @@ const FixedBookingReplaceCar = () => {
   const driverName =
     record.driver?.driver_name || record.driver_name || "Not Assigned";
   const driverPhone = record.driver?.driver_phone || record.driver_phone || "";
-  const isFixedBookingActive = Number(record.status) === 1;
+  const isExpiredFixedBooking = isFixedBookingExpired(record);
+  const isFixedBookingActive =
+    Number(record.status) === 1 && !isExpiredFixedBooking;
 
   const currentRep = replacementState.latestReplacement;
   const currentRepVehMeta = currentRep?.vehicle
@@ -505,11 +508,20 @@ const FixedBookingReplaceCar = () => {
           <div>
             <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-1">
               <HiOutlineClock className="text-xs text-indigo-500" />
-              Shift Timings
+              Shift &amp; Contract Period
             </span>
             <span className="text-sm font-semibold text-gray-800 block mt-0.5">
               {formatTime12h(record.opening_time || record.openning_time)} –{" "}
               {formatTime12h(record.close_time)}
+            </span>
+            <span className="text-[11px] text-gray-500 block mt-0.5">
+              {record.start_date
+                ? formatDateDisplay(record.start_date)
+                : "Immediate"}{" "}
+              →{" "}
+              {record.end_date
+                ? formatDateDisplay(record.end_date)
+                : "Ongoing"}
             </span>
           </div>
         </div>
@@ -575,8 +587,11 @@ const FixedBookingReplaceCar = () => {
           <AiOutlineExclamationCircle className="text-base shrink-0 mt-0.5 text-amber-600" />
           <span>
             <strong>Notice:</strong> This fixed booking is currently{" "}
-            <em>Inactive</em>. Activate the fixed booking before assigning an
-            active replacement vehicle.
+            <em>{isExpiredFixedBooking ? "Expired" : "Inactive"}</em>.{" "}
+            {isExpiredFixedBooking
+              ? "Extend its end date and activate it"
+              : "Activate the fixed booking"}{" "}
+            before assigning an active replacement vehicle.
           </span>
         </div>
       )}

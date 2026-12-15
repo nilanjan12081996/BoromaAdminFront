@@ -5,6 +5,7 @@ import { useDispatch } from "react-redux";
 import { toast } from "react-toastify";
 import { CgAdd } from "react-icons/cg";
 import {
+  HiOutlineCalendar,
   HiOutlineClock,
   HiOutlineOfficeBuilding,
 } from "react-icons/hi";
@@ -14,10 +15,12 @@ import nodeApi from "../../store/nodeApi";
 import { createFixedBooking } from "../../Reducer/FixedBookingSlice";
 import {
   buildTransportTypeOptions,
+  fetchFixedBookingAvailability,
   fetchFixedBookingDropdownData,
   filterVehiclesByTransportType,
   formatDriverOptionLabel,
   formatVehicleOptionLabel,
+  getTodayDateStr,
 } from "./fixedBookingHelpers";
 
 const CreateFixedBookingModal = ({ isOpen, onClose, onCreated }) => {
@@ -45,11 +48,17 @@ const CreateFixedBookingModal = ({ isOpen, onClose, onCreated }) => {
       driver_id: "",
       opening_time: "09:00",
       close_time: "18:00",
+      start_date: getTodayDateStr(),
+      end_date: "",
       status: "1",
     },
   });
 
   const selectedTransportId = watch("transport_id");
+  const watchedStartDate = watch("start_date");
+  const watchedEndDate = watch("end_date");
+  const watchedStatus = watch("status");
+  const todayStr = getTodayDateStr();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -58,7 +67,10 @@ const CreateFixedBookingModal = ({ isOpen, onClose, onCreated }) => {
     setLoadingOptions(true);
     setTransportTypeFilter("");
 
-    fetchFixedBookingDropdownData(nodeApi)
+    fetchFixedBookingDropdownData(nodeApi, {
+      startDate: getTodayDateStr(),
+      endDate: "",
+    })
       .then((data) => {
         if (!isMounted) return;
         setCompanies(data.companies);
@@ -78,6 +90,37 @@ const CreateFixedBookingModal = ({ isOpen, onClose, onCreated }) => {
     };
   }, [isOpen]);
 
+  // Re-fetch available vehicles & drivers whenever start_date / end_date changes
+  useEffect(() => {
+    if (!isOpen) return;
+    if (watchedStartDate && watchedEndDate && watchedEndDate < watchedStartDate) {
+      return;
+    }
+
+    let isMounted = true;
+    setLoadingOptions(true);
+
+    fetchFixedBookingAvailability(nodeApi, {
+      startDate: watchedStartDate || "",
+      endDate: watchedEndDate || "",
+    })
+      .then((data) => {
+        if (!isMounted) return;
+        setAvailableVehicles(data.availableVehicles);
+        setAvailableDrivers(data.availableDrivers);
+      })
+      .catch((err) => {
+        console.error("Error refreshing date-range availability:", err);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingOptions(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, watchedStartDate, watchedEndDate]);
+
   const transportTypeOptions = useMemo(
     () => buildTransportTypeOptions(rawCategories, availableVehicles),
     [rawCategories, availableVehicles]
@@ -95,6 +138,19 @@ const CreateFixedBookingModal = ({ isOpen, onClose, onCreated }) => {
   };
 
   const onSubmit = async (data) => {
+    const startVal = data.start_date || null;
+    const endVal = data.end_date || null;
+    const statusNum = parseInt(data.status, 10);
+
+    if (startVal && endVal && endVal < startVal) {
+      toast.error("End date cannot be earlier than start date.");
+      return;
+    }
+    if (statusNum === 1 && endVal && endVal < getTodayDateStr()) {
+      toast.error("End date cannot be in the past for an active fixed booking.");
+      return;
+    }
+
     setSubmitting(true);
 
     const payload = {
@@ -103,7 +159,9 @@ const CreateFixedBookingModal = ({ isOpen, onClose, onCreated }) => {
       driver_id: data.driver_id ? Number(data.driver_id) : null,
       opening_time: data.opening_time || null,
       close_time: data.close_time || null,
-      status: parseInt(data.status, 10),
+      start_date: startVal,
+      end_date: endVal,
+      status: statusNum,
     };
 
     try {
@@ -246,6 +304,87 @@ const CreateFixedBookingModal = ({ isOpen, onClose, onCreated }) => {
                 {errors.close_time && (
                   <p className="text-red-500 text-xs mt-1">
                     {errors.close_time.message}
+                  </p>
+                )}
+              </div>
+
+              {/* Start Date */}
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <HiOutlineCalendar className="text-[#536EFF] text-sm" />
+                    <Label
+                      htmlFor="fb_start_date"
+                      value="Start Date"
+                      className="font-medium text-gray-700 text-xs"
+                    />
+                  </div>
+                  {watchedStartDate && (
+                    <button
+                      type="button"
+                      onClick={() => setValue("start_date", "")}
+                      className="text-[10px] text-gray-400 hover:text-gray-700 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <TextInput
+                  id="fb_start_date"
+                  type="date"
+                  {...register("start_date")}
+                />
+              </div>
+
+              {/* End Date */}
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <HiOutlineCalendar className="text-purple-600 text-sm" />
+                    <Label
+                      htmlFor="fb_end_date"
+                      value="End Date (Optional)"
+                      className="font-medium text-gray-700 text-xs"
+                    />
+                  </div>
+                  {watchedEndDate && (
+                    <button
+                      type="button"
+                      onClick={() => setValue("end_date", "")}
+                      className="text-[10px] text-gray-400 hover:text-gray-700 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <TextInput
+                  id="fb_end_date"
+                  type="date"
+                  min={
+                    watchedStartDate && Number(watchedStatus) === 1
+                      ? watchedStartDate > todayStr
+                        ? watchedStartDate
+                        : todayStr
+                      : watchedStartDate ||
+                        (Number(watchedStatus) === 1 ? todayStr : undefined)
+                  }
+                  {...register("end_date", {
+                    validate: (val) => {
+                      if (!val) return true;
+                      if (watchedStartDate && val < watchedStartDate) {
+                        return "End date cannot be earlier than start date";
+                      }
+                      if (Number(watchedStatus) === 1 && val < todayStr) {
+                        return "End date cannot be in the past for an active booking";
+                      }
+                      return true;
+                    },
+                  })}
+                  color={errors.end_date ? "failure" : "gray"}
+                />
+                {errors.end_date && (
+                  <p className="text-red-500 text-xs mt-1">
+                    {errors.end_date.message}
                   </p>
                 )}
               </div>

@@ -4,7 +4,11 @@ import { useForm } from "react-hook-form";
 import { useDispatch } from "react-redux";
 import { toast } from "react-toastify";
 import { BiSolidMessageSquareEdit } from "react-icons/bi";
-import { HiOutlineClock, HiOutlineOfficeBuilding } from "react-icons/hi";
+import {
+  HiOutlineCalendar,
+  HiOutlineClock,
+  HiOutlineOfficeBuilding,
+} from "react-icons/hi";
 import { MdDirectionsCar } from "react-icons/md";
 import { RiSteering2Fill } from "react-icons/ri";
 import nodeApi from "../../store/nodeApi";
@@ -12,10 +16,13 @@ import { updateFixedBooking } from "../../Reducer/FixedBookingSlice";
 import {
   buildTransportTypeOptions,
   extractVehicleMeta,
+  fetchFixedBookingAvailability,
   fetchFixedBookingDropdownData,
   filterVehiclesByTransportType,
   formatDriverOptionLabel,
   formatVehicleOptionLabel,
+  getTodayDateStr,
+  toDateInputValue,
   toTimeInputValue,
 } from "./fixedBookingHelpers";
 
@@ -49,6 +56,8 @@ const EditFixedBookingModal = ({
       driver_id: "",
       opening_time: "",
       close_time: "",
+      start_date: "",
+      end_date: "",
       status: "1",
     },
   });
@@ -57,6 +66,9 @@ const EditFixedBookingModal = ({
   const selectedCompanyId = watch("company_id");
   const selectedDriverId = watch("driver_id");
   const selectedStatus = watch("status");
+  const watchedStartDate = watch("start_date");
+  const watchedEndDate = watch("end_date");
+  const todayStr = getTodayDateStr();
 
   useEffect(() => {
     if (!isOpen || !fixedBooking?.id) return;
@@ -76,6 +88,8 @@ const EditFixedBookingModal = ({
 
     fetchFixedBookingDropdownData(nodeApi, {
       excludeId: fixedBooking.id,
+      startDate: toDateInputValue(fixedBooking.start_date),
+      endDate: toDateInputValue(fixedBooking.end_date),
       includeInactiveCompanies: true,
       currentCompanyId,
     })
@@ -102,7 +116,41 @@ const EditFixedBookingModal = ({
     fixedBooking?.company_id,
     fixedBooking?.company?.id,
     fixedBooking?.vehicle,
+    fixedBooking?.start_date,
+    fixedBooking?.end_date,
   ]);
+
+  // Re-fetch date-filtered vehicle & driver availability when dates are adjusted
+  useEffect(() => {
+    if (!isOpen || !fixedBooking?.id) return;
+    if (watchedStartDate && watchedEndDate && watchedEndDate < watchedStartDate) {
+      return;
+    }
+
+    let isMounted = true;
+    setLoadingOptions(true);
+
+    fetchFixedBookingAvailability(nodeApi, {
+      excludeId: fixedBooking.id,
+      startDate: watchedStartDate || "",
+      endDate: watchedEndDate || "",
+    })
+      .then((data) => {
+        if (!isMounted) return;
+        setAvailableVehicles(data.availableVehicles);
+        setAvailableDrivers(data.availableDrivers);
+      })
+      .catch((err) => {
+        console.error("Error refreshing edit fixed booking availability:", err);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingOptions(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, fixedBooking?.id, watchedStartDate, watchedEndDate]);
 
   useEffect(() => {
     if (!isOpen || !fixedBooking) return;
@@ -124,6 +172,8 @@ const EditFixedBookingModal = ({
       driver_id: currentDriverId ? String(currentDriverId) : "",
       opening_time: openVal,
       close_time: closeVal,
+      start_date: toDateInputValue(fixedBooking.start_date),
+      end_date: toDateInputValue(fixedBooking.end_date),
       status:
         fixedBooking.status !== undefined
           ? String(Number(fixedBooking.status) ? 1 : 0)
@@ -220,6 +270,20 @@ const EditFixedBookingModal = ({
 
   const onSubmit = async (data) => {
     if (!fixedBooking?.id) return;
+
+    const startVal = data.start_date || null;
+    const endVal = data.end_date || null;
+    const statusNum = parseInt(data.status, 10);
+
+    if (startVal && endVal && endVal < startVal) {
+      toast.error("End date cannot be earlier than start date.");
+      return;
+    }
+    if (statusNum === 1 && endVal && endVal < getTodayDateStr()) {
+      toast.error("End date cannot be in the past for an active fixed booking.");
+      return;
+    }
+
     setSubmitting(true);
 
     const payload = {
@@ -229,7 +293,9 @@ const EditFixedBookingModal = ({
       driver_id: data.driver_id ? Number(data.driver_id) : null,
       opening_time: data.opening_time || null,
       close_time: data.close_time || null,
-      status: parseInt(data.status, 10),
+      start_date: startVal,
+      end_date: endVal,
+      status: statusNum,
     };
 
     try {
@@ -382,6 +448,80 @@ const EditFixedBookingModal = ({
                 {errors.close_time && (
                   <p className="text-red-500 text-xs mt-1">
                     {errors.close_time.message}
+                  </p>
+                )}
+              </div>
+
+              {/* Start Date */}
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <HiOutlineCalendar className="text-[#536EFF] text-sm" />
+                    <Label
+                      htmlFor="edit_fb_start_date"
+                      value="Start Date"
+                      className="font-medium text-gray-700 text-xs"
+                    />
+                  </div>
+                  {watchedStartDate && (
+                    <button
+                      type="button"
+                      onClick={() => setValue("start_date", "")}
+                      className="text-[10px] text-gray-400 hover:text-gray-700 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <TextInput
+                  id="edit_fb_start_date"
+                  type="date"
+                  value={watchedStartDate || ""}
+                  onChange={(e) => setValue("start_date", e.target.value)}
+                />
+              </div>
+
+              {/* End Date */}
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <HiOutlineCalendar className="text-purple-600 text-sm" />
+                    <Label
+                      htmlFor="edit_fb_end_date"
+                      value="End Date (Optional)"
+                      className="font-medium text-gray-700 text-xs"
+                    />
+                  </div>
+                  {watchedEndDate && (
+                    <button
+                      type="button"
+                      onClick={() => setValue("end_date", "")}
+                      className="text-[10px] text-gray-400 hover:text-gray-700 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <TextInput
+                  id="edit_fb_end_date"
+                  type="date"
+                  min={
+                    watchedStartDate && Number(selectedStatus) === 1
+                      ? watchedStartDate > todayStr
+                        ? watchedStartDate
+                        : todayStr
+                      : watchedStartDate ||
+                        (Number(selectedStatus) === 1 ? todayStr : undefined)
+                  }
+                  value={watchedEndDate || ""}
+                  onChange={(e) =>
+                    setValue("end_date", e.target.value, { shouldValidate: true })
+                  }
+                  color={errors.end_date ? "failure" : "gray"}
+                />
+                {errors.end_date && (
+                  <p className="text-red-500 text-xs mt-1">
+                    {errors.end_date.message}
                   </p>
                 )}
               </div>
