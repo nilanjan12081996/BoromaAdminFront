@@ -236,6 +236,117 @@ export const deleteReplaceCar = createAsyncThunk(
   }
 );
 
+export const getReplaceDriversByReserveId = createAsyncThunk(
+  "fixedBooking/getReplaceDriversByReserveId",
+  async (companyReserveId, { rejectWithValue }) => {
+    try {
+      const res = await nodeApi.get(`/replace-driver/reserve/${companyReserveId}`);
+      if (res?.data?.success || Array.isArray(res?.data?.data)) {
+        return {
+          companyReserveId: Number(companyReserveId),
+          data: Array.isArray(res?.data?.data) ? res.data.data : [],
+          effective_driver: res?.data?.effective_driver || null,
+          is_driver_replaced: Boolean(res?.data?.is_driver_replaced),
+          active_replace_driver: res?.data?.active_replace_driver || null,
+        };
+      }
+      return rejectWithValue(
+        res?.data || { message: "Failed to fetch replacement drivers" }
+      );
+    } catch (apiErr) {
+      return rejectWithValue(
+        apiErr?.response?.data || {
+          message: apiErr?.message || "Failed to fetch replacement drivers",
+        }
+      );
+    }
+  }
+);
+
+export const createReplaceDriver = createAsyncThunk(
+  "fixedBooking/createReplaceDriver",
+  async (payload, { rejectWithValue }) => {
+    try {
+      const res = await nodeApi.post("/replace-driver/create", payload);
+      if (res?.data?.success || res?.data?.data) {
+        return res.data;
+      }
+      return rejectWithValue(
+        res?.data || { message: "Failed to assign replacement driver" }
+      );
+    } catch (apiErr) {
+      return rejectWithValue(
+        apiErr?.response?.data || {
+          message: apiErr?.message || "Failed to assign replacement driver",
+        }
+      );
+    }
+  }
+);
+
+export const updateReplaceDriver = createAsyncThunk(
+  "fixedBooking/updateReplaceDriver",
+  async ({ id, ...payload }, { rejectWithValue }) => {
+    try {
+      const res = await nodeApi.put(`/replace-driver/update/${id}`, payload);
+      if (res?.data?.success || res?.data?.data) {
+        return res.data;
+      }
+      return rejectWithValue(
+        res?.data || { message: "Failed to update replacement driver" }
+      );
+    } catch (apiErr) {
+      return rejectWithValue(
+        apiErr?.response?.data || {
+          message: apiErr?.message || "Failed to update replacement driver",
+        }
+      );
+    }
+  }
+);
+
+export const toggleReplaceDriverStatus = createAsyncThunk(
+  "fixedBooking/toggleReplaceDriverStatus",
+  async (id, { rejectWithValue }) => {
+    try {
+      const res = await nodeApi.patch(`/replace-driver/toggle-status/${id}`);
+      if (res?.data?.success || res?.data?.data) {
+        return res.data;
+      }
+      return rejectWithValue(
+        res?.data || { message: "Failed to toggle replacement driver status" }
+      );
+    } catch (apiErr) {
+      return rejectWithValue(
+        apiErr?.response?.data || {
+          message: apiErr?.message || "Failed to toggle replacement driver status",
+        }
+      );
+    }
+  }
+);
+
+export const deleteReplaceDriver = createAsyncThunk(
+  "fixedBooking/deleteReplaceDriver",
+  async (id, { rejectWithValue }) => {
+    try {
+      const res = await nodeApi.delete(`/replace-driver/delete/${id}`);
+      if (res?.data?.success || res?.status === 200) {
+        return { success: true, id: Number(id) };
+      }
+      return rejectWithValue(
+        res?.data || { message: "Failed to delete replacement driver" }
+      );
+    } catch (apiErr) {
+      return rejectWithValue(
+        apiErr?.response?.data || {
+          message: apiErr?.message || "Failed to delete replacement driver",
+        }
+      );
+    }
+  }
+);
+
 const initialState = {
   fixedBookings: [],
   loading: false,
@@ -401,6 +512,88 @@ const FixedBookingSlice = createSlice({
           return {
             ...fb,
             replaceCars: fb.replaceCars.filter((r) => Number(r.id) !== Number(id)),
+          };
+        });
+      }
+    });
+
+    // Replace Driver extraReducers to keep fixedBookings.replaceDrivers in sync
+    builder
+      .addCase(createReplaceDriver.pending, (state) => {
+        state.replaceLoading = true;
+      })
+      .addCase(createReplaceDriver.fulfilled, (state, action) => {
+        state.replaceLoading = false;
+        const created = action?.payload?.data;
+        if (created?.company_reserve_id) {
+          state.fixedBookings = state.fixedBookings.map((fb) => {
+            if (Number(fb.id) !== Number(created.company_reserve_id)) return fb;
+            const prev = Array.isArray(fb.replaceDrivers) ? fb.replaceDrivers : [];
+            return {
+              ...fb,
+              replaceDrivers: [
+                created,
+                ...prev.filter((r) => Number(r.id) !== Number(created.id)),
+              ],
+            };
+          });
+        }
+      })
+      .addCase(createReplaceDriver.rejected, (state) => {
+        state.replaceLoading = false;
+      });
+
+    builder
+      .addCase(updateReplaceDriver.pending, (state) => {
+        state.replaceLoading = true;
+      })
+      .addCase(updateReplaceDriver.fulfilled, (state, action) => {
+        state.replaceLoading = false;
+        const updated = action?.payload?.data;
+        if (updated?.id) {
+          state.fixedBookings = state.fixedBookings.map((fb) => {
+            if (Number(fb.id) !== Number(updated.company_reserve_id)) return fb;
+            const prev = Array.isArray(fb.replaceDrivers) ? fb.replaceDrivers : [];
+            return {
+              ...fb,
+              replaceDrivers: prev.map((r) =>
+                Number(r.id) === Number(updated.id) ? updated : r
+              ),
+            };
+          });
+        }
+      })
+      .addCase(updateReplaceDriver.rejected, (state) => {
+        state.replaceLoading = false;
+      });
+
+    builder.addCase(toggleReplaceDriverStatus.fulfilled, (state, action) => {
+      const updated = action?.payload?.data;
+      if (updated?.id) {
+        state.fixedBookings = state.fixedBookings.map((fb) => {
+          if (!Array.isArray(fb.replaceDrivers)) return fb;
+          return {
+            ...fb,
+            replaceDrivers: fb.replaceDrivers.map((r) =>
+              Number(r.id) === Number(updated.id)
+                ? { ...r, status: updated.status, updated_at: updated.updated_at }
+                : r
+            ),
+          };
+        });
+      }
+    });
+
+    builder.addCase(deleteReplaceDriver.fulfilled, (state, action) => {
+      const id = action?.payload?.id;
+      if (id) {
+        state.fixedBookings = state.fixedBookings.map((fb) => {
+          if (!Array.isArray(fb.replaceDrivers)) return fb;
+          return {
+            ...fb,
+            replaceDrivers: fb.replaceDrivers.filter(
+              (r) => Number(r.id) !== Number(id)
+            ),
           };
         });
       }

@@ -26,16 +26,16 @@ export const formatDateDisplay = (rawDate) => {
   });
 };
 
-export const getReplacementState = (replaceCars = [], today = getTodayDateStr()) => {
-  const list = Array.isArray(replaceCars)
-    ? [...replaceCars].sort((a, b) => Number(b?.id || 0) - Number(a?.id || 0))
+export const getReplacementState = (replaceItems = [], today = getTodayDateStr()) => {
+  const list = Array.isArray(replaceItems)
+    ? [...replaceItems].sort((a, b) => Number(b?.id || 0) - Number(a?.id || 0))
     : [];
 
   const activeReplacement =
-    list.find((rc) => {
-      if (Number(rc?.status) !== 1) return false;
-      const start = rc?.start_date ? String(rc.start_date).slice(0, 10) : null;
-      const end = rc?.end_date ? String(rc.end_date).slice(0, 10) : null;
+    list.find((item) => {
+      if (Number(item?.status) !== 1) return false;
+      const start = item?.start_date ? String(item.start_date).slice(0, 10) : null;
+      const end = item?.end_date ? String(item.end_date).slice(0, 10) : null;
       if (start && start > today) return false;
       if (end && end < today) return false;
       return true;
@@ -43,20 +43,32 @@ export const getReplacementState = (replaceCars = [], today = getTodayDateStr())
 
   const scheduledReplacement =
     !activeReplacement
-      ? list.find((rc) => {
-          if (Number(rc?.status) !== 1) return false;
-          const start = rc?.start_date ? String(rc.start_date).slice(0, 10) : null;
+      ? list.find((item) => {
+          if (Number(item?.status) !== 1) return false;
+          const start = item?.start_date ? String(item.start_date).slice(0, 10) : null;
+          const end = item?.end_date ? String(item.end_date).slice(0, 10) : null;
+          if (end && end < today) return false;
           return Boolean(start && start > today);
         }) || null
       : null;
 
   return {
     list,
+    historyCount: list.length,
     activeReplacement,
     scheduledReplacement,
     hasActiveReplacement: Boolean(activeReplacement),
     latestReplacement: activeReplacement || scheduledReplacement,
   };
+};
+
+export const getReplacementRecordStatus = (record, today = getTodayDateStr()) => {
+  const start = record?.start_date ? String(record.start_date).slice(0, 10) : null;
+  const end = record?.end_date ? String(record.end_date).slice(0, 10) : null;
+  if (end && end < today) return "completed";
+  if (Number(record?.status) !== 1) return "inactive";
+  if (start && start > today) return "scheduled";
+  return "active";
 };
 
 export const toDateInputValue = (rawDate) => {

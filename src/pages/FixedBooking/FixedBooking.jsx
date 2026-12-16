@@ -150,6 +150,16 @@ const FixedBooking = () => {
     [navigate]
   );
 
+  const handleReplaceDriver = useCallback(
+    (item) => {
+      if (!item?.id) return;
+      navigate(`/fixedbooking/replace-driver/${item.id}`, {
+        state: { fixedBooking: item.raw || item },
+      });
+    },
+    [navigate]
+  );
+
   const handleConfirmDelete = async () => {
     if (!selectedFixedBooking?.id) return;
     setDeleteLoading(true);
@@ -184,7 +194,10 @@ const FixedBooking = () => {
     const replaced = list.filter(
       (b) => getReplacementState(b.replaceCars).hasActiveReplacement
     ).length;
-    return { total, active, allotted, replaced };
+    const replacedDrivers = list.filter(
+      (b) => getReplacementState(b.replaceDrivers).hasActiveReplacement
+    ).length;
+    return { total, active, allotted, replaced, replacedDrivers };
   }, [fixedBookings]);
 
   const rowData = useMemo(() => {
@@ -231,6 +244,19 @@ const FixedBooking = () => {
         ? `Scheduled: ${repVehicleNo}`
         : "N/A";
 
+      const driverReplacementState = getReplacementState(b.replaceDrivers);
+      const repDrv = driverReplacementState.latestReplacement;
+      const repDrvObj = repDrv?.driver || {};
+      const repDrvName = repDrv
+        ? repDrvObj.driver_name || `Driver #${repDrv.driver_id}`
+        : "";
+      const repDrvPhone = repDrvObj.driver_phone || "";
+      const replaceDriverText = driverReplacementState.hasActiveReplacement
+        ? `Active: ${repDrvName}`
+        : driverReplacementState.scheduledReplacement
+        ? `Scheduled: ${repDrvName}`
+        : "N/A";
+
       return {
         id: b.id,
         fixed_booking_code: `FB-${String(b.id).padStart(4, "0")}`,
@@ -253,6 +279,14 @@ const FixedBooking = () => {
         driver_id: driverId,
         driver_name: driverName || "Not Assigned",
         driver_phone: driverPhone,
+        has_active_driver_replacement: driverReplacementState.hasActiveReplacement,
+        active_driver_replacement: driverReplacementState.activeReplacement,
+        scheduled_driver_replacement: driverReplacementState.scheduledReplacement,
+        replace_driver_obj: repDrv,
+        replace_driver_name: repDrvName,
+        replace_driver_phone: repDrvPhone,
+        driver_replace_history_count: driverReplacementState.historyCount,
+        replace_driver_text: replaceDriverText,
         opening_time: openingTime,
         close_time: closeTime,
         timings_text: timingsText,
@@ -495,8 +529,8 @@ const FixedBooking = () => {
         headerName: "ASSIGNED DRIVER",
         sortable: true,
         filter: true,
-        minWidth: 185,
-        flex: 1.2,
+        minWidth: 205,
+        flex: 1.25,
         cellStyle: {
           paddingLeft: "10px",
           paddingRight: "8px",
@@ -514,20 +548,146 @@ const FixedBooking = () => {
               </span>
             );
           }
+          const isDriverReplaced = Boolean(row?.has_active_driver_replacement);
           return (
-            <div className="flex flex-col justify-center gap-0.5 min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <RiSteering2Fill className="text-emerald-600 text-sm shrink-0" />
-                <span className="text-xs font-semibold text-gray-800 truncate capitalize">
+            <div
+              className="flex flex-col justify-center gap-0.5 min-w-0 leading-tight"
+              title={
+                isDriverReplaced
+                  ? `Original driver ${row.driver_name} is currently disabled / off-duty (replaced)`
+                  : row.driver_name
+              }
+            >
+              <div className="flex items-center gap-1.5 min-w-0 leading-none">
+                <RiSteering2Fill
+                  className={`text-sm shrink-0 ${
+                    isDriverReplaced ? "text-gray-400" : "text-emerald-600"
+                  }`}
+                />
+                <span
+                  className={`text-xs font-semibold truncate capitalize ${
+                    isDriverReplaced
+                      ? "line-through text-gray-400"
+                      : "text-gray-800"
+                  }`}
+                >
                   {row.driver_name}
                 </span>
+                {isDriverReplaced && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold bg-red-50 text-red-600 border border-red-200 shrink-0">
+                    <HiOutlineBan className="text-[10px]" />
+                    Disabled
+                  </span>
+                )}
               </div>
               {row.driver_phone && (
-                <div className="flex items-center gap-1 text-[11px] text-gray-500">
-                  <HiOutlinePhone className="text-xs text-emerald-600 shrink-0" />
+                <div
+                  className={`flex items-center gap-1 text-[11px] leading-tight ${
+                    isDriverReplaced ? "text-gray-400" : "text-gray-500"
+                  }`}
+                >
+                  <HiOutlinePhone
+                    className={`text-xs shrink-0 ${
+                      isDriverReplaced ? "text-gray-400" : "text-emerald-600"
+                    }`}
+                  />
                   <span className="truncate">{row.driver_phone}</span>
                 </div>
               )}
+            </div>
+          );
+        },
+      },
+      {
+        field: "replace_driver_text",
+        headerName: "REPLACE DRIVER",
+        sortable: true,
+        filter: true,
+        minWidth: 235,
+        flex: 1.4,
+        cellStyle: {
+          paddingLeft: "10px",
+          paddingRight: "8px",
+          lineHeight: "normal",
+          display: "flex",
+          alignItems: "center",
+        },
+        cellRenderer: (params) => {
+          const row = params?.data;
+          const rep = row?.replace_driver_obj;
+          const isActiveRep = Boolean(row?.active_driver_replacement);
+          const isScheduledRep = Boolean(row?.scheduled_driver_replacement);
+          const historyCount = Number(row?.driver_replace_history_count || 0);
+
+          if (!rep || (!isActiveRep && !isScheduledRep)) {
+            return (
+              <div className="flex items-center gap-1.5 h-full leading-none">
+                <span className="inline-flex items-center bg-gray-100 text-gray-500 font-semibold text-[11px] leading-none px-2.5 py-1 rounded border border-gray-200">
+                  N/A
+                </span>
+                {historyCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleReplaceDriver(row)}
+                    title={`View ${historyCount} driver replacement history record(s)`}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] leading-none font-semibold bg-teal-50 text-[#0d9488] border border-teal-200 hover:bg-[#0d9488] hover:text-white transition cursor-pointer"
+                  >
+                    <HiOutlineCalendar className="text-[10px]" />
+                    History ({historyCount})
+                  </button>
+                )}
+              </div>
+            );
+          }
+
+          const startLabel = rep.start_date
+            ? formatDateDisplay(rep.start_date)
+            : "Immediate";
+          const endLabel = rep.end_date
+            ? formatDateDisplay(rep.end_date)
+            : "Ongoing";
+
+          return (
+            <div
+              className="flex flex-col justify-center gap-1 min-w-0 leading-tight"
+              title={`Replacement Driver: ${row.replace_driver_name} (${startLabel} → ${endLabel})`}
+            >
+              <div className="flex items-center gap-1.5 leading-none min-w-0">
+                <MdSwapHoriz
+                  className={`text-sm shrink-0 ${
+                    isActiveRep ? "text-emerald-600" : "text-amber-600"
+                  }`}
+                />
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] leading-none font-bold border capitalize truncate max-w-[130px] ${
+                    isActiveRep
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                      : "bg-amber-50 text-amber-800 border-amber-300"
+                  }`}
+                >
+                  {row.replace_driver_name}
+                </span>
+                <span
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold border shrink-0 ${
+                    isActiveRep
+                      ? "bg-green-50 text-green-700 border-green-200"
+                      : "bg-amber-50 text-amber-700 border-amber-200"
+                  }`}
+                >
+                  {isActiveRep ? "Replaced" : "Scheduled"}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] leading-tight text-gray-600 min-w-0">
+                <HiOutlineCalendar className="text-[11px] text-[#0d9488] shrink-0" />
+                <span className="truncate">
+                  {startLabel} – {endLabel}
+                </span>
+                {row.replace_driver_phone && (
+                  <span className="inline-flex items-center gap-0.5 font-medium text-gray-500 shrink-0">
+                    • {row.replace_driver_phone}
+                  </span>
+                )}
+              </div>
             </div>
           );
         },
@@ -643,8 +803,8 @@ const FixedBooking = () => {
       {
         headerName: "ACTIONS",
         field: "actions",
-        minWidth: 360,
-        flex: 1.75,
+        minWidth: 475,
+        flex: 2.25,
         sortable: false,
         filter: false,
         cellStyle: { paddingLeft: "8px", paddingRight: "10px" },
@@ -652,6 +812,7 @@ const FixedBooking = () => {
           const row = params?.data;
           const item = row?.raw ? { ...row, ...row.raw } : row;
           const isReplaced = Boolean(row?.has_active_replacement);
+          const isDriverReplaced = Boolean(row?.has_active_driver_replacement);
           return (
             <div className="flex items-center gap-1.5 h-full py-1 whitespace-nowrap">
               <button
@@ -684,6 +845,24 @@ const FixedBooking = () => {
 
               <button
                 type="button"
+                onClick={() => handleReplaceDriver(row)}
+                title={
+                  isDriverReplaced
+                    ? "Manage Replacement Driver"
+                    : "Replace Assigned Driver"
+                }
+                className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border transition-colors duration-150 cursor-pointer shadow-2xs shrink-0 ${
+                  isDriverReplaced
+                    ? "border-[#0d9488] bg-[#0d9488] text-white hover:bg-[#0f766e]"
+                    : "border-[#0d9488] text-[#0d9488] bg-white hover:bg-[#0d9488] hover:text-white"
+                }`}
+              >
+                <MdSwapHoriz className="text-sm" />
+                Replace Driver
+              </button>
+
+              <button
+                type="button"
                 onClick={() => handleOpenEdit(item)}
                 title="Edit Fixed Booking"
                 className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-[#16a34a] text-[#16a34a] bg-white hover:bg-[#16a34a] hover:text-white transition-colors duration-150 cursor-pointer shadow-2xs shrink-0"
@@ -706,7 +885,13 @@ const FixedBooking = () => {
         },
       },
     ],
-    [handleAllotment, handleReplaceCar, handleOpenEdit, handleOpenDelete]
+    [
+      handleAllotment,
+      handleReplaceCar,
+      handleReplaceDriver,
+      handleOpenEdit,
+      handleOpenDelete,
+    ]
   );
 
   return (
@@ -784,7 +969,7 @@ const FixedBooking = () => {
           </div>
 
           {/* Quick Metrics Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-5">
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
               <span className="text-[11px] font-semibold uppercase text-gray-400 block tracking-wider">
                 Total Fixed Bookings
@@ -821,6 +1006,16 @@ const FixedBooking = () => {
               </span>
               <span className="text-xl font-bold text-[#7c3aed]">
                 {stats.replaced}
+              </span>
+            </div>
+
+            <div className="p-3 rounded-lg bg-teal-50/60 border border-teal-200/80">
+              <span className="text-[11px] font-semibold uppercase text-[#0d9488] tracking-wider flex items-center gap-1">
+                <MdSwapHoriz className="text-sm" />
+                Replaced Drivers
+              </span>
+              <span className="text-xl font-bold text-[#0d9488]">
+                {stats.replacedDrivers}
               </span>
             </div>
           </div>

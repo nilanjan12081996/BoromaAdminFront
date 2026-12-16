@@ -52,6 +52,7 @@ import BookingAllotment from '../pages/Booking/BookingAllotment.jsx';
 import FixedBooking from '../pages/FixedBooking/FixedBooking.jsx';
 import FixedBookingAllotment from '../pages/FixedBooking/FixedBookingAllotment.jsx';
 import FixedBookingReplaceCar from '../pages/FixedBooking/FixedBookingReplaceCar.jsx';
+import FixedBookingReplaceDriver from '../pages/FixedBooking/FixedBookingReplaceDriver.jsx';
 import AddSidebar from '../pages/SidebarManagement/AddSidebar.jsx';
 import AddSubSidebar from '../pages/SidebarManagement/AddSubSidebar.jsx';
 
@@ -166,6 +167,17 @@ const allRoutes = [
       {
         index: true,
         element: <FixedBookingReplaceCar />,
+      },
+    ],
+  },
+
+  {
+    path: '/fixedbooking/replace-driver/:id',
+    element: <InsideLayout />,
+    children: [
+      {
+        index: true,
+        element: <FixedBookingReplaceDriver />,
       },
     ],
   },
